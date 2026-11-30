@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XmasCard Animation Playground</title>
+<style>
+  * { box-sizing: border-box; }
+  :root {
+    font-family: system-ui, sans-serif;
+    color: #273532;
+    background: #e9eeeb;
+    --zoom-scale: 1.25;
+    --pulse-duration: 3s;
+  }
+  body { min-height: 100vh; margin: 0; padding: 24px; }
+  main { width: min(1120px, 100%); margin: 0 auto; }
+  h1 { margin: 0; font-size: 25px; }
+  h2 { margin: 0 0 14px; font-size: 18px; }
+  p { color: #596a63; }
+  .intro { margin: 7px 0 22px; }
+  .layout { display: grid; grid-template-columns: minmax(250px, 330px) minmax(320px, 1fr); gap: 24px; align-items: start; }
+  .controls, .preview { padding: 18px; border: 1px solid #cbd5d0; border-radius: 8px; background: #fff; }
+  .controls { display: flex; flex-direction: column; gap: 16px; }
+  .sound-controls { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 12px; border: 1px solid #d6e2dc; border-radius: 6px; }
+  .sound-controls legend { padding: 0 4px; font-size: 14px; font-weight: 700; }
+  label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 650; }
+  label span { display: flex; justify-content: space-between; gap: 12px; }
+  output { color: #596a63; font-variant-numeric: tabular-nums; }
+  select, input, button { font: inherit; }
+  select, button { min-height: 40px; padding: 8px 10px; border: 1px solid #9eb0a7; border-radius: 4px; }
+  input[type="range"] { width: 100%; margin: 4px 0; accent-color: #273532; }
+  button { background: #273532; color: #fff; font-weight: 650; cursor: pointer; }
+  button:hover { background: #3b4f4a; }
+  .toggle { flex-direction: row; align-items: center; gap: 9px; }
+  .toggle input { width: 18px; height: 18px; accent-color: #273532; }
+  .hint { margin: 0; font-size: 12px; line-height: 1.5; }
+  .settings { min-height: 1.5em; margin: 0; font-size: 13px; font-weight: 600; }
+  .preview { display: flex; flex-direction: column; align-items: center; }
+  .preview h2 { align-self: stretch; }
+  .card {
+    position: relative;
+    width: min(100%, 470px);
+    aspect-ratio: 4 / 5;
+    overflow: hidden;
+    background: #fff;
+    box-shadow: 0 14px 28px rgb(0 0 0 / 15%);
+  }
+  .artwork { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .motion-window.ocean {
+    position: absolute;
+    top: 15.5%;
+    left: 28.125%;
+    width: 43.75%;
+    height: 14%;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .motion-window {
+    position: absolute;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .motion-window.whole { inset: 0; }
+  .motion-window img {
+    position: absolute;
+    animation: ocean-pulse var(--pulse-duration) ease-in-out infinite alternate;
+  }
+  .motion-window.whole img {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    transform-origin: 50% 50%;
+  }
+  [hidden] { display: none !important; }
+  @keyframes ocean-pulse {
+    from { transform: scale(1); }
+    to { transform: scale(var(--zoom-scale)); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .motion-window img { animation: none; }
+  }
+  @media (max-width: 720px) {
+    body { padding: 14px; }
+    .layout { grid-template-columns: 1fr; }
+    .preview { grid-row: 1; }
+    .card { width: min(100%, 380px); }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Animation Playground</h1>
+  <p class="intro">Upload a PNG or GIF to preview its motion. Your artwork stays in this browser.</p>
+  <div class="layout">
+    <section class="controls" aria-labelledby="controlsTitle">
+      <h2 id="controlsTitle">Animation controls</h2>
+      <label for="imageFile">Choose a PNG or GIF
+        <input id="imageFile" type="file" accept=".png,.gif,image/png,image/gif">
+      </label>
+      <p class="hint" id="imageStatus" role="status" aria-live="polite">Choose a PNG or GIF to preview.</p>
+      <label for="preset">Starting preset
+        <select id="preset">
+          <option value="custom">Custom</option>
+          <option value="calm">Calm</option>
+          <option value="noticeable" selected>Noticeable</option>
+          <option value="bold">Bold</option>
+        </select>
+      </label>
+      <label for="zoom">
+        <span>Maximum zoom <output id="zoomValue" for="zoom">125%</output></span>
+        <input id="zoom" type="range" min="100" max="160" step="1" value="125">
+      </label>
+      <label for="speed">
+        <span>Seconds each way <output id="speedValue" for="speed">3.0 s</output></span>
+        <input id="speed" type="range" min="1.5" max="6" step="0.1" value="3">
+      </label>
+      <label class="toggle" for="playing">
+        <input id="playing" type="checkbox" checked>
+        Play zoom effect
+      </label>
+      <fieldset class="sound-controls">
+        <legend>Dog bark</legend>
+        <label class="toggle" for="barkEnabled">
+          <input id="barkEnabled" type="checkbox">
+          Bark on each zoom-in
+        </label>
+        <label for="barkVolume">
+          <span>Volume <output id="barkVolumeValue" for="barkVolume">70%</output></span>
+          <input id="barkVolume" type="range" min="0" max="100" step="1" value="70">
+        </label>
+        <button id="previewBark" type="button">Preview bark</button>
+        <p class="hint" id="soundStatus" role="status" aria-live="polite">Sound is off. Preview the bark or enable it for zoom-ins.</p>
+        <p class="hint">Sample: “Single Dog Bark” by kwahmah_02, CC0 1.0. <a href="https://freesound.org/people/kwahmah_02/sounds/277058/" target="_blank" rel="noopener">Source and license</a>.</p>
+      </fieldset>
+      <button id="reset" type="button">Reset to Noticeable</button>
+      <p class="settings" id="settings" role="status" aria-live="polite"></p>
+      <p class="hint">GIF frames continue when the zoom effect is paused. Your system's reduced-motion preference is respected.</p>
+    </section>
+    <section class="preview" aria-labelledby="previewTitle">
+      <h2 id="previewTitle">Live artwork preview</h2>
+      <div class="card" id="cardPreview">
+        <img class="artwork" id="baseArtwork" alt="" hidden>
+        <div class="motion-window whole" id="motionWindow" aria-hidden="true" hidden>
+          <img id="motionArtwork" alt="">
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+<audio id="barkAudio" src="./dog-bark.mp3" preload="auto"></audio>
+<script>
+  const preset = document.getElementById('preset');
+  const zoom = document.getElementById('zoom');
+  const speed = document.getElementById('speed');
+  const playing = document.getElementById('playing');
+  const imageFile = document.getElementById('imageFile');
+  const baseArtwork = document.getElementById('baseArtwork');
+  const motionArtwork = document.getElementById('motionArtwork');
+  const motionWindow = document.getElementById('motionWindow');
+  const imageStatus = document.getElementById('imageStatus');
+  const barkAudio = document.getElementById('barkAudio');
+  const barkEnabled = document.getElementById('barkEnabled');
+  const barkVolume = document.getElementById('barkVolume');
+  const soundStatus = document.getElementById('soundStatus');
+  let pulseIteration = 0;
+  const presets = {
+    calm: { zoom: 110, speed: 4.5 },
+    noticeable: { zoom: 125, speed: 3 },
+    bold: { zoom: 150, speed: 1.8 }
+  };
+
+  function updatePreview() {
+    const zoomPercent = Number(zoom.value);
+    const seconds = Number(speed.value);
+    document.documentElement.style.setProperty('--zoom-scale', String(zoomPercent / 100));
+    document.documentElement.style.setProperty('--pulse-duration', `${seconds}s`);
+    motionArtwork.style.animationPlayState = playing.checked ? 'running' : 'paused';
+    barkAudio.volume = Number(barkVolume.value) / 100;
+    if (!playing.checked) {
+      barkAudio.pause();
+      barkAudio.currentTime = 0;
+    }
+    document.getElementById('zoomValue').value = `${zoomPercent}%`;
+    document.getElementById('speedValue').value = `${seconds.toFixed(1)} s`;
+    document.getElementById('barkVolumeValue').value = `${barkVolume.value}%`;
+    document.getElementById('settings').textContent =
+      `Current: ${zoomPercent}% zoom, ${seconds.toFixed(1)} seconds each way.`;
+  }
+
+  function playBark() {
+    barkAudio.currentTime = 0;
+    barkAudio.play().catch(error => {
+      soundStatus.textContent = error.name === 'NotAllowedError'
+        ? 'The browser blocked audio. Click Preview bark to enable playback.'
+        : 'Could not play the dog-bark sample.';
+    });
+  }
+
+  motionArtwork.addEventListener('animationstart', () => {
+    pulseIteration = 0;
+  });
+  motionArtwork.addEventListener('animationiteration', () => {
+    pulseIteration += 1;
+    if (pulseIteration % 2 === 1 && barkEnabled.checked && playing.checked) playBark();
+  });
+  barkAudio.addEventListener('error', () => {
+    soundStatus.textContent = 'Could not load the dog-bark sample.';
+  });
+
+  imageFile.addEventListener('change', () => {
+    const file = imageFile.files[0];
+    if (!file) return;
+    const extension = file.name.toLowerCase().split('.').pop();
+    if (file.type !== 'image/png' && file.type !== 'image/gif'
+      && extension !== 'png' && extension !== 'gif') {
+      imageStatus.textContent = 'Choose a PNG or GIF image.';
+      imageFile.value = '';
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        imageStatus.textContent = 'Could not read the selected image.';
+        return;
+      }
+      const image = new Image();
+      image.onload = () => {
+        baseArtwork.src = reader.result;
+        motionArtwork.src = reader.result;
+        baseArtwork.alt = `Uploaded artwork: ${file.name}`;
+        baseArtwork.hidden = false;
+        motionWindow.hidden = false;
+        imageStatus.textContent = `Previewing ${file.name} locally.`;
+      };
+      image.onerror = () => {
+        imageStatus.textContent = 'Could not load the selected PNG.';
+      };
+      image.src = reader.result;
+    };
+    reader.onerror = () => {
+      imageStatus.textContent = 'Could not read the selected image.';
+    };
+    reader.readAsDataURL(file);
+  });
+
+  barkEnabled.addEventListener('change', () => {
+    if (!barkEnabled.checked) {
+      barkAudio.pause();
+      barkAudio.currentTime = 0;
+      soundStatus.textContent = 'Sound is off.';
+      return;
+    }
+    if (playing.checked) {
+      soundStatus.textContent = 'Bark enabled for each zoom-in. Playing a sample now.';
+      playBark();
+    } else {
+      soundStatus.textContent = 'Bark enabled. Start the animation to hear it.';
+    }
+  });
+  barkVolume.addEventListener('input', updatePreview);
+  document.getElementById('previewBark').addEventListener('click', () => {
+    soundStatus.textContent = 'Playing the dog-bark sample.';
+    playBark();
+  });
+  preset.addEventListener('change', () => {
+    const values = presets[preset.value];
+    if (values) {
+      zoom.value = String(values.zoom);
+      speed.value = String(values.speed);
+    }
+    updatePreview();
+  });
+  zoom.addEventListener('input', () => {
+    preset.value = 'custom';
+    updatePreview();
+  });
+  speed.addEventListener('input', () => {
+    preset.value = 'custom';
+    updatePreview();
+  });
+  playing.addEventListener('change', updatePreview);
+  document.getElementById('reset').addEventListener('click', () => {
+    preset.value = 'noticeable';
+    zoom.value = String(presets.noticeable.zoom);
+    speed.value = String(presets.noticeable.speed);
+    playing.checked = true;
+    updatePreview();
+  });
+
+  updatePreview();
+</script>
+</body>
+</html>

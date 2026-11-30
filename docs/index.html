@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>XmasCard Card Maker</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #e9eeeb; color: #273532; display: flex; flex-wrap: wrap; min-height: 100vh; }
+  .controls { width: 390px; padding: 14px 18px; background: #fff; border-right: 1px solid #cbd5d0; display: flex; flex-direction: column; gap: 9px; max-height: 100vh; overflow-y: auto; }
+  h2 { margin: 0; font-size: 18px; }
+  .hint { margin: 0; font-size: 12px; color: #596a63; }
+  label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: 600; }
+  input, select, textarea, button { font: inherit; font-size: 12px; padding: 5px 7px; border: 1px solid #9eb0a7; border-radius: 4px; }
+  input[type="range"] { padding: 0; }
+  textarea { resize: vertical; min-height: 52px; }
+  .row { display: flex; gap: 7px; }
+  .row > * { flex: 1; }
+  .status { min-height: 1.4em; margin: 0; font-size: 12px; color: #596a63; }
+  .playground-link { display: block; padding: 9px; border-radius: 4px; background: #d6e2dc; color: #273532; font-size: 13px; font-weight: 700; text-align: center; text-decoration: none; }
+  .playground-link:hover { background: #c6d6ce; }
+  .animation-status { min-height: 1.4em; margin: 0; font-size: 11px; color: #596a63; }
+  fieldset { border: 1px solid #d6e2dc; border-radius: 6px; padding: 7px 9px; margin: 0; display: flex; flex-direction: column; gap: 7px; }
+  legend { font-size: 12px; font-weight: 700; padding: 0 4px; }
+  button { background: #273532; color: #fff; border: none; cursor: pointer; font-weight: 600; padding: 9px; font-size: 13px; }
+  button:hover { background: #3b4f4a; }
+  .preview { flex: 1; display: grid; place-items: center; padding: 20px; }
+  .canvas-wrap { position: relative; width: min(78vw, 430px); aspect-ratio: 4 / 5; background: #fff; box-shadow: 0 14px 28px rgba(0,0,0,.15); }
+  canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  .animated-artwork { position: absolute; display: none; pointer-events: none; transform-origin: center; animation: artwork-pulse var(--animation-speed, 3s) ease-in-out infinite alternate; }
+  [hidden] { display: none !important; }
+  @keyframes artwork-pulse {
+    from { transform: translate(-50%, -50%) rotate(var(--art-rotation)) scale(1); }
+    to { transform: translate(-50%, -50%) rotate(var(--art-rotation)) scale(var(--zoom-scale)); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .animated-artwork { animation: none; }
+  }
+</style>
+</head>
+<body>
+  <div class="controls">
+    <h2>XmasCard Maker</h2>
+    <p class="hint">Choose a page side to edit it. Save an editable project to continue later; PNGs are flat images.</p>
+    <a class="playground-link" href="./animation_playground.html" target="_blank" rel="noopener">Open Animation Playground</a>
+    <div class="row">
+      <label>Page Side
+        <select id="side"><option value="cover">Cover Page</option><option value="inside">Inside Page</option></select>
+      </label>
+      <label>Background <input type="color" id="bg" value="#ffffff"></label>
+      <label>Border
+        <select id="border"><option value="thin">Thin</option><option value="double">Double</option><option value="none">None</option></select>
+      </label>
+    </div>
+
+    <fieldset>
+      <legend>Artwork Placement</legend>
+      <label>Image File (PNG/GIF) <input type="file" id="imgInput" accept="image/*"></label>
+      <div class="row">
+        <label>Left / Right <input type="range" id="imgX" min="0" max="800" value="400"></label>
+        <label>Up / Down <input type="range" id="imgY" min="0" max="1000" value="460"></label>
+        <label>Scale % <input type="range" id="imgScale" min="15" max="140" value="65"></label>
+      </div>
+      <label>Rotation (°) <input type="range" id="imgRotation" min="-180" max="180" value="0"></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Artwork Animation Preview</legend>
+      <label><span><input type="checkbox" id="animateArtwork"> Animate artwork</span></label>
+      <div class="row">
+        <label>Maximum zoom <output id="animationZoomValue">125%</output>
+          <input type="range" id="animationZoom" min="100" max="160" step="1" value="125">
+        </label>
+        <label>Seconds each way <output id="animationSpeedValue">3.0 s</output>
+          <input type="range" id="animationSpeed" min="1.5" max="6" step="0.1" value="3">
+        </label>
+      </div>
+      <p class="hint">Only the artwork layer animates in this preview. GIF motion appears when enabled; save the editable project to keep these settings. Downloaded PNGs remain still.</p>
+      <p id="animationStatus" class="animation-status" role="status" aria-live="polite"></p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Encrypted Web Card</legend>
+      <p class="hint">Creates an AES-GCM encrypted HTML card with animated artwork and dog bark. Download it, add it to docs/cards, then push it to publish the secret link.</p>
+      <button id="downloadEncryptedCardBtn" type="button">Create Encrypted Card</button>
+      <label id="shareUrlLabel" hidden>Secret share link
+        <input id="shareUrl" type="url" readonly>
+      </label>
+      <button id="copyShareUrlBtn" type="button" hidden>Copy share link</button>
+      <p id="encryptedCardStatus" class="status" role="status" aria-live="polite"></p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Text Block 1 (Top / Main)</legend>
+      <textarea id="txt1">Warmest Wishes</textarea>
+      <div class="row">
+        <label>Font
+          <select id="font1">
+            <option value="Georgia, serif">Georgia</option>
+            <option value="'Palatino Linotype', serif">Palatino</option>
+            <option value="'Courier New', monospace">Typewriter</option>
+            <option value="cursive">Handwriting</option>
+            <option value="system-ui, sans-serif">Clean Sans</option>
+          </select>
+        </label>
+        <label>Colour <input type="color" id="fg1" value="#273532"></label>
+        <label>Size (px) <input type="number" id="size1" value="52" min="14" max="120"></label>
+      </div>
+      <div class="row">
+        <label>Left / Right <input type="range" id="txtX1" min="60" max="740" value="400"></label>
+        <label>Up / Down <input type="range" id="txtY1" min="60" max="940" value="160"></label>
+        <label>Align
+          <select id="align1"><option value="center">Centre</option><option value="left">Left</option><option value="right">Right</option></select>
+        </label>
+      </div>
+      <label>Rotation (°) <input type="range" id="txtRotation1" min="-180" max="180" value="0"></label>
+      <p class="hint">Curve: 0° is straight; positive bends the ends down, negative bends them up.</p>
+      <label>Curve (°) <input type="range" id="txtCurve1" min="-120" max="120" value="0"></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Text Block 2 (Bottom / Sign-off)</legend>
+      <textarea id="txt2">Thinking of you always.</textarea>
+      <div class="row">
+        <label>Font
+          <select id="font2">
+            <option value="Georgia, serif">Georgia</option>
+            <option value="'Palatino Linotype', serif">Palatino</option>
+            <option value="'Courier New', monospace">Typewriter</option>
+            <option value="cursive">Handwriting</option>
+            <option value="system-ui, sans-serif">Clean Sans</option>
+          </select>
+        </label>
+        <label>Colour <input type="color" id="fg2" value="#273532"></label>
+        <label>Size (px) <input type="number" id="size2" value="36" min="14" max="120"></label>
+      </div>
+      <label>Scale / Size (px) <input type="range" id="size2Slider" min="14" max="120" value="36"></label>
+      <div class="row">
+        <label>Left / Right <input type="range" id="txtX2" min="60" max="740" value="400"></label>
+        <label>Up / Down <input type="range" id="txtY2" min="60" max="940" value="830"></label>
+        <label>Align
+          <select id="align2"><option value="center">Centre</option><option value="left">Left</option><option value="right">Right</option></select>
+        </label>
+      </div>
+      <label>Rotation (°) <input type="range" id="txtRotation2" min="-180" max="180" value="0"></label>
+      <p class="hint">Curve: 0° is straight; positive bends the ends down, negative bends them up.</p>
+      <label>Curve (°) <input type="range" id="txtCurve2" min="-120" max="120" value="0"></label>
+    </fieldset>
+
+    <div class="row">
+      <button id="saveProjectBtn" type="button">Save Editable Project</button>
+      <button id="loadProjectBtn" type="button">Load Project</button>
+      <input id="projectInput" type="file" accept=".json,application/json" hidden>
+    </div>
+    <button id="downloadBtn" type="button">Download PNG for Card</button>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+  </div>
+
+  <div class="preview">
+    <div class="canvas-wrap">
+      <canvas id="canvas" width="800" height="1000"></canvas>
+      <img id="animatedArtwork" class="animated-artwork" alt="" aria-hidden="true">
+    </div>
+  </div>
+
+<script>
+  const cv = document.getElementById('canvas'), ctx = cv.getContext('2d');
+  const ids = [
+    'side', 'bg', 'border', 'imgX', 'imgY', 'imgScale', 'imgRotation',
+    'txt1', 'font1', 'fg1', 'size1', 'txtX1', 'txtY1', 'align1', 'txtRotation1', 'txtCurve1',
+    'txt2', 'font2', 'fg2', 'size2', 'txtX2', 'txtY2', 'align2', 'txtRotation2', 'txtCurve2'
+  ];
+  const el = Object.fromEntries(ids.map(id => [id, document.getElementById(id)]));
+  let artImg = null, boxes = { img: null, txt1: null, txt2: null }, dragging = null, offX = 0, offY = 0;
+  const status = document.getElementById('status');
+  const imgInput = document.getElementById('imgInput');
+  const size2Slider = document.getElementById('size2Slider');
+  const animationEnabled = document.getElementById('animateArtwork');
+  const animationZoom = document.getElementById('animationZoom');
+  const animationSpeed = document.getElementById('animationSpeed');
+  const animatedArtwork = document.getElementById('animatedArtwork');
+  const settingIds = ids.filter(id => id !== 'side');
+  const rotationSettingIds = ['imgRotation', 'txtRotation1', 'txtRotation2'];
+  const curveSettingIds = ['txtCurve1', 'txtCurve2'];
+  const readSettings = () => Object.fromEntries(settingIds.map(id => [id, el[id].value]));
+  const defaultAnimation = () => ({ enabled: false, zoom: '125', speed: '3' });
+  const readAnimationSettings = () => ({
+    enabled: animationEnabled.checked,
+    zoom: animationZoom.value,
+    speed: animationSpeed.value
+  });
+  const pageState = {
+    cover: { settings: readSettings(), artImg: null, imageData: null, animation: defaultAnimation() },
+    inside: { settings: readSettings(), artImg: null, imageData: null, animation: defaultAnimation() }
+  };
+
+  function savePageState() {
+    const page = pageState[el.side.value];
+    page.settings = readSettings();
+    page.artImg = artImg;
+    page.animation = readAnimationSettings();
+  }
+
+  function loadPageState(side) {
+    const page = pageState[side];
+    for (const id of settingIds) el[id].value = page.settings[id];
+    artImg = page.artImg;
+    const animation = page.animation || defaultAnimation();
+    animationEnabled.checked = animation.enabled;
+    animationZoom.value = animation.zoom;
+    animationSpeed.value = animation.speed;
+  }
+
+  function hasValidAnimationSettings(animation) {
+    if (!animation || typeof animation.enabled !== 'boolean'
+      || typeof animation.zoom !== 'string' || typeof animation.speed !== 'string') return false;
+    const zoom = Number(animation.zoom), speed = Number(animation.speed);
+    return Number.isInteger(zoom) && zoom >= 100 && zoom <= 160
+      && Number.isFinite(speed) && speed >= 1.5 && speed <= 6
+      && Math.abs(speed * 10 - Math.round(speed * 10)) < 1e-8;
+  }
+
+  function hasValidProjectSettings(settings, version) {
+    return settingIds.every(id => {
+      if (typeof settings[id] === 'string') return true;
+      if (settings[id] !== undefined) return false;
+      if (version === 1) return rotationSettingIds.includes(id) || curveSettingIds.includes(id);
+      return version === 2 && curveSettingIds.includes(id);
+    });
+  }
+
+  imgInput.addEventListener('change', e => {
+    const file = e.target.files[0];
+    const side = el.side.value;
+    if (!file) {
+      pageState[side].artImg = null;
+      pageState[side].imageData = null;
+      if (el.side.value === side) { artImg = null; draw(); }
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        status.textContent = 'Could not read the selected image.';
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        pageState[side].artImg = img;
+        pageState[side].imageData = reader.result;
+        if (el.side.value === side) { artImg = img; draw(); }
+        status.textContent = 'Artwork added to the ' + side + ' page.';
+      };
+      img.onerror = () => { status.textContent = 'Could not load the selected image.'; };
+      img.src = reader.result;
+    };
+    reader.onerror = () => { status.textContent = 'Could not read the selected image.'; };
+    reader.readAsDataURL(file);
+  });
+
+  function drawTextBlock(n) {
+    const val = el[`txt${n}`].value;
+    if (!val.trim()) { boxes[`txt${n}`] = null; return; }
+    const lines = val.split('\n');
+    const fs = Number(el[`size${n}`].value), lineH = fs * 1.4;
+    const align = el[`align${n}`].value;
+    const tx = Number(el[`txtX${n}`].value), ty = Number(el[`txtY${n}`].value);
+    const curveDegrees = Number(el[`txtCurve${n}`].value);
+    const curveSweep = Math.abs(curveDegrees) * Math.PI / 180;
+    const curveDirection = Math.sign(curveDegrees);
+    const maxTextWidth = cv.width - 100;
+
+    ctx.fillStyle = el[`fg${n}`].value;
+    ctx.font = `${fs}px ${el[`font${n}`].value}`;
+    ctx.textAlign = align;
+    ctx.textBaseline = 'middle';
+
+    const lineMetrics = lines.map(line => {
+      const characters = Array.from(line);
+      const characterWidths = characters.map(character => ctx.measureText(character).width);
+      const curvedWidth = characterWidths.reduce((sum, width) => sum + width, 0);
+      const straightWidth = ctx.measureText(line).width;
+      const curveScale = curvedWidth > maxTextWidth ? maxTextWidth / curvedWidth : 1;
+      return {
+        characters,
+        characterWidths,
+        curvedWidth: curvedWidth * curveScale,
+        curveScale,
+        straightWidth: Math.min(straightWidth, maxTextWidth)
+      };
+    });
+    const maxW = lineMetrics.reduce(
+      (width, line) => Math.max(width, curveSweep ? line.curvedWidth : line.straightWidth),
+      50
+    );
+    const boxH = lines.length * lineH;
+    const boxX = align === 'center' ? tx - maxW / 2 : align === 'left' ? tx : tx - maxW;
+    const centerX = boxX + maxW / 2;
+    const rotation = Number(el[`txtRotation${n}`].value) * Math.PI / 180;
+    const startY = ty - ((lines.length - 1) * lineH) / 2;
+    let maxSagitta = 0;
+    if (curveSweep) {
+      lineMetrics.forEach(line => {
+        if (line.curvedWidth > 0) {
+          const radius = line.curvedWidth / curveSweep;
+          maxSagitta = Math.max(maxSagitta, radius * (1 - Math.cos(curveSweep / 2)));
+        }
+      });
+    }
+
+    ctx.save();
+    ctx.translate(centerX, ty);
+    ctx.rotate(rotation);
+    ctx.translate(-centerX, -ty);
+    lines.forEach((line, i) => {
+      const lineY = startY + i * lineH;
+      const metrics = lineMetrics[i];
+      if (!curveSweep || !metrics.curvedWidth) {
+        ctx.textAlign = align;
+        ctx.fillText(line, tx, lineY, maxTextWidth);
+        return;
+      }
+
+      const lineCenterX = align === 'center' ? tx
+        : align === 'left' ? tx + metrics.curvedWidth / 2
+          : tx - metrics.curvedWidth / 2;
+      const radius = metrics.curvedWidth / curveSweep;
+      let distance = -metrics.curvedWidth / 2;
+      ctx.textAlign = 'center';
+      metrics.characters.forEach((character, characterIndex) => {
+        const advance = metrics.characterWidths[characterIndex] * metrics.curveScale;
+        const centerDistance = distance + advance / 2;
+        const angle = centerDistance / radius;
+        const charX = lineCenterX + radius * Math.sin(angle);
+        const charY = lineY + curveDirection * radius * (1 - Math.cos(angle));
+        ctx.save();
+        ctx.translate(charX, charY);
+        ctx.rotate(curveDirection * angle);
+        if (advance > 0) ctx.fillText(character, 0, 0, advance);
+        else ctx.fillText(character, 0, 0);
+        ctx.restore();
+        distance += advance;
+      });
+    });
+    ctx.restore();
+
+    const centerOffset = curveDirection * maxSagitta / 2;
+    boxes[`txt${n}`] = {
+      cx: centerX - centerOffset * Math.sin(rotation),
+      cy: ty + centerOffset * Math.cos(rotation),
+      w: maxW + 30,
+      h: boxH + maxSagitta + 20,
+      rotation
+    };
+  }
+
+  function updateAnimatedArtwork() {
+    document.getElementById('animationZoomValue').value = `${animationZoom.value}%`;
+    document.getElementById('animationSpeedValue').value = `${Number(animationSpeed.value).toFixed(1)} s`;
+    if (!artImg || !animationEnabled.checked) {
+      animatedArtwork.style.display = 'none';
+      document.getElementById('animationStatus').textContent = artImg
+        ? 'Enable animation to preview motion on this artwork.'
+        : 'Load artwork to preview its animation.';
+      return;
+    }
+
+    const baseScale = Math.min((cv.width - 80) / artImg.width, (cv.height - 80) / artImg.height);
+    const scale = baseScale * (Number(el.imgScale.value) / 100);
+    const width = artImg.width * scale, height = artImg.height * scale;
+    const rotation = Number(el.imgRotation.value) * Math.PI / 180;
+    if (animatedArtwork.src !== artImg.src) animatedArtwork.src = artImg.src;
+    animatedArtwork.style.left = `${(Number(el.imgX.value) / cv.width) * 100}%`;
+    animatedArtwork.style.top = `${(Number(el.imgY.value) / cv.height) * 100}%`;
+    animatedArtwork.style.width = `${(width / cv.width) * 100}%`;
+    animatedArtwork.style.height = `${(height / cv.height) * 100}%`;
+    animatedArtwork.style.setProperty('--art-rotation', `${rotation}rad`);
+    animatedArtwork.style.setProperty('--zoom-scale', String(Number(animationZoom.value) / 100));
+    animatedArtwork.style.animationDuration = `${Number(animationSpeed.value)}s`;
+    animatedArtwork.style.display = 'block';
+    document.getElementById('animationStatus').textContent =
+      `Animating artwork to ${animationZoom.value}% over ${Number(animationSpeed.value).toFixed(1)} seconds each way.`;
+  }
+
+  function draw(includeArtwork = true) {
+    savePageState();
+    size2Slider.value = el.size2.value;
+    ctx.fillStyle = el.bg.value;
+    ctx.fillRect(0, 0, cv.width, cv.height);
+
+    if (artImg && includeArtwork) {
+      const baseScale = Math.min((cv.width - 80) / artImg.width, (cv.height - 80) / artImg.height);
+      const s = baseScale * (Number(el.imgScale.value) / 100);
+      const w = artImg.width * s, h = artImg.height * s;
+      const cx = Number(el.imgX.value), cy = Number(el.imgY.value);
+      const rotation = Number(el.imgRotation.value) * Math.PI / 180;
+      boxes.img = { cx, cy, w, h, rotation };
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(rotation);
+      ctx.drawImage(artImg, -w / 2, -h / 2, w, h);
+      ctx.restore();
+    } else { boxes.img = null; }
+
+    ctx.strokeStyle = el.fg1.value;
+    if (el.border.value === 'thin') { ctx.lineWidth = 3; ctx.strokeRect(36, 36, cv.width - 72, cv.height - 72); }
+    else if (el.border.value === 'double') {
+      ctx.lineWidth = 4; ctx.strokeRect(32, 32, cv.width - 64, cv.height - 64);
+      ctx.lineWidth = 1.5; ctx.strokeRect(44, 44, cv.width - 88, cv.height - 88);
+    }
+
+    drawTextBlock(1);
+    drawTextBlock(2);
+    updateAnimatedArtwork();
+  }
+
+  function pt(e) {
+    const r = cv.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * (cv.width / r.width), y: (e.clientY - r.top) * (cv.height / r.height) };
+  }
+  const hit = (p, b) => {
+    if (!b) return false;
+    const dx = p.x - b.cx, dy = p.y - b.cy;
+    const cos = Math.cos(b.rotation), sin = Math.sin(b.rotation);
+    const x = dx * cos + dy * sin, y = -dx * sin + dy * cos;
+    return Math.abs(x) <= b.w / 2 && Math.abs(y) <= b.h / 2;
+  };
+
+  cv.addEventListener('pointerdown', e => {
+    const p = pt(e);
+    for (const key of ['txt1', 'txt2', 'img']) {
+      if (hit(p, boxes[key])) {
+        dragging = key;
+        const xKey = key === 'img' ? 'imgX' : key === 'txt1' ? 'txtX1' : 'txtX2';
+        const yKey = key === 'img' ? 'imgY' : key === 'txt1' ? 'txtY1' : 'txtY2';
+        offX = p.x - el[xKey].value; offY = p.y - el[yKey].value;
+        break;
+      }
+    }
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const p = pt(e);
+    const xKey = dragging === 'img' ? 'imgX' : dragging === 'txt1' ? 'txtX1' : 'txtX2';
+    const yKey = dragging === 'img' ? 'imgY' : dragging === 'txt1' ? 'txtY1' : 'txtY2';
+    el[xKey].value = Math.round(p.x - offX); el[yKey].value = Math.round(p.y - offY);
+    draw();
+  });
+  window.addEventListener('pointerup', () => dragging = null);
+
+  settingIds.forEach(id => el[id].addEventListener('input', draw));
+  size2Slider.addEventListener('input', () => {
+    el.size2.value = size2Slider.value;
+    draw();
+  });
+  animationEnabled.addEventListener('change', draw);
+  animationZoom.addEventListener('input', draw);
+  animationSpeed.addEventListener('input', draw);
+  el.side.addEventListener('change', () => {
+    loadPageState(el.side.value);
+    draw();
+  });
+  document.getElementById('saveProjectBtn').addEventListener('click', () => {
+    savePageState();
+    const project = {
+      format: 'greeting-card-project',
+      version: 4,
+      pages: {
+        cover: {
+          settings: pageState.cover.settings,
+          imageData: pageState.cover.imageData,
+          animation: pageState.cover.animation
+        },
+        inside: {
+          settings: pageState.inside.settings,
+          imageData: pageState.inside.imageData,
+          animation: pageState.inside.animation
+        }
+      }
+    };
+    const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.download = 'card-project.json';
+    a.href = url;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+    status.textContent = 'Saved editable project as card-project.json.';
+  });
+  const projectInput = document.getElementById('projectInput');
+  document.getElementById('loadProjectBtn').addEventListener('click', () => projectInput.click());
+  projectInput.addEventListener('change', async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    let project;
+    try {
+      project = JSON.parse(await file.text());
+    } catch {
+      status.textContent = 'Could not read that project file. Choose a valid card project JSON file.';
+      projectInput.value = '';
+      return;
+    }
+
+    const sides = ['cover', 'inside'];
+    const isValidProject = project
+      && project.format === 'greeting-card-project'
+    && (project.version === 1 || project.version === 2 || project.version === 3 || project.version === 4)
+      && project.pages
+      && sides.every(side => {
+        const page = project.pages[side];
+        return page
+          && page.settings
+          && hasValidProjectSettings(page.settings, project.version)
+          && (page.imageData === null
+            || (typeof page.imageData === 'string' && page.imageData.startsWith('data:image/')))
+          && (project.version !== 4 || hasValidAnimationSettings(page.animation));
+      });
+    if (!isValidProject) {
+      status.textContent = 'That file is not a valid card project.';
+      projectInput.value = '';
+      return;
+    }
+
+    try {
+      const loadedPages = await Promise.all(sides.map(async side => {
+        const page = project.pages[side];
+        const settings = { ...page.settings };
+        for (const id of [...rotationSettingIds, ...curveSettingIds]) {
+          if (settings[id] === undefined) settings[id] = '0';
+        }
+        const image = page.imageData
+          ? await new Promise((resolve, reject) => {
+              const img = new Image();
+              img.onload = () => resolve(img);
+              img.onerror = () => reject(new Error('Could not load a saved project image.'));
+              img.src = page.imageData;
+            })
+          : null;
+        const animation = project.version === 4 ? { ...page.animation } : defaultAnimation();
+        return { side, settings, artImg: image, imageData: page.imageData, animation };
+      }));
+      for (const page of loadedPages) pageState[page.side] = page;
+      loadPageState(el.side.value);
+      imgInput.value = '';
+      draw();
+      status.textContent = 'Project loaded. You can continue editing and save it again.';
+    } catch {
+      status.textContent = 'Could not load an image in that project. Your current card is unchanged.';
+    }
+    projectInput.value = '';
+  });
+  document.getElementById('downloadBtn').addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.download = `${el.side.value}.png`;
+    a.href = cv.toDataURL('image/png');
+    a.click();
+  });
+
+  function bytesToBase64(bytes) {
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+    }
+    return btoa(binary);
+  }
+
+  function captureCardPage(side) {
+    el.side.value = side;
+    loadPageState(side);
+    draw(false);
+    const page = pageState[side];
+    let artwork = null;
+    if (page.artImg && page.imageData) {
+      const settings = page.settings;
+      const baseScale = Math.min(
+        (cv.width - 80) / page.artImg.width,
+        (cv.height - 80) / page.artImg.height
+      );
+      const scale = baseScale * (Number(settings.imgScale) / 100);
+      artwork = {
+        imageData: page.imageData,
+        left: (Number(settings.imgX) / cv.width) * 100,
+        top: (Number(settings.imgY) / cv.height) * 100,
+        width: (page.artImg.width * scale / cv.width) * 100,
+        height: (page.artImg.height * scale / cv.height) * 100,
+        rotation: Number(settings.imgRotation)
+      };
+    }
+    return {
+      background: cv.toDataURL('image/png'),
+      artwork,
+      animation: { ...page.animation }
+    };
+  }
+
+  function captureCardPages() {
+    savePageState();
+    const selectedSide = el.side.value;
+    try {
+      return {
+        cover: captureCardPage('cover'),
+        inside: captureCardPage('inside')
+      };
+    } finally {
+      el.side.value = selectedSide;
+      loadPageState(selectedSide);
+      draw();
+    }
+  }
+
+  function encryptedCardHtml(iv, ciphertext) {
+    const scriptEnd = '<' + '/script>';
+    return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Private Greeting Card</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; background: #e9eeeb; color: #273532; font-family: Georgia, serif; }
+    .shell { width: min(92vw, 560px); padding: 24px 0; text-align: center; }
+    .card { position: relative; width: min(76vw, 400px); aspect-ratio: 4 / 5; margin: 0 auto 22px; perspective: 1400px; filter: drop-shadow(0 16px 24px rgb(29 47 40 / 18%)); }
+    .page { position: absolute; inset: 0; overflow: hidden; background: white; }
+    .page-background { display: block; width: 100%; height: 100%; object-fit: fill; }
+    .cover { z-index: 1; transform-origin: left center; transform-style: preserve-3d; transition: transform 1.1s cubic-bezier(.2,.72,.25,1); backface-visibility: hidden; }
+    .card.open .cover { transform: rotateY(-178deg); }
+    .page-artwork { position: absolute; object-fit: fill; transform-origin: center; backface-visibility: hidden; }
+    .page-artwork.animated { animation: artwork-pulse var(--speed) ease-in-out infinite alternate; }
+    .cover .page-artwork.animated { animation-play-state: running; }
+    .inside .page-artwork.animated { animation-play-state: paused; }
+    .card.open .cover .page-artwork.animated { animation-play-state: paused; }
+    .card.open .inside .page-artwork.animated { animation-play-state: running; }
+    @keyframes artwork-pulse {
+      from { transform: translate(-50%, -50%) rotate(var(--rotation)) scale(1); }
+      to { transform: translate(-50%, -50%) rotate(var(--rotation)) scale(var(--zoom)); }
+    }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: center; }
+    button { min-height: 42px; padding: 8px 14px; border: 1px solid #8b9b93; border-radius: 3px; background: #273532; color: white; font: inherit; cursor: pointer; }
+    label { display: inline-flex; gap: 7px; align-items: center; font: 14px sans-serif; }
+    p { min-height: 1.4em; color: #596a63; font: 14px/1.4 sans-serif; }
+    @media (prefers-reduced-motion: reduce) {
+      .cover { transition-duration: .01ms; }
+      .page-artwork.animated { animation: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <section id="unlockPanel">
+      <h1>Private Greeting Card</h1>
+      <p id="unlockMessage" role="status" aria-live="polite">Opening your card...</p>
+      <div id="manualUnlock" hidden>
+        <input id="keyInput" type="password" autocomplete="off" placeholder="Enter card key">
+        <button id="unlockButton" type="button">Open card</button>
+      </div>
+    </section>
+    <section id="cardContent" hidden>
+      <h1>For you</h1>
+      <div class="card" id="card" aria-label="Animated greeting card">
+        <div class="page inside" id="insidePage"></div>
+        <div class="page cover" id="coverPage"></div>
+      </div>
+      <div class="actions">
+        <button id="toggleCard" type="button" aria-expanded="false">Open card</button>
+        <label><input id="barkEnabled" type="checkbox"> Bark on zoom-in</label>
+        <button id="previewBark" type="button">Preview bark</button>
+      </div>
+      <p id="soundStatus" role="status" aria-live="polite">Sound is off.</p>
+      <audio id="barkAudio" preload="auto"></audio>
+    </section>
+  </main>
+  <script>
+    const IV = ${JSON.stringify(iv)};
+    const DATA = ${JSON.stringify(ciphertext)};
+
+    function b64ToBytes(value) {
+      const binary = atob(value);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return bytes;
+    }
+
+    function urlB64ToBytes(value) {
+      let base64 = value.replace(/-/g, '+').replace(/_/g, '/');
+      while (base64.length % 4) base64 += '=';
+      return b64ToBytes(base64);
+    }
+
+    const soundStatus = document.getElementById('soundStatus');
+    const barkAudio = document.getElementById('barkAudio');
+    const barkEnabled = document.getElementById('barkEnabled');
+
+    function playBark() {
+      barkAudio.currentTime = 0;
+      barkAudio.play().catch(error => {
+        soundStatus.textContent = error.name === 'NotAllowedError'
+          ? 'The browser blocked audio. Click Preview bark to enable playback.'
+          : 'Could not play the dog-bark sample.';
+      });
+    }
+
+    function renderPage(element, page) {
+      const background = document.createElement('img');
+      background.className = 'page-background';
+      background.alt = '';
+      background.src = page.background;
+      element.append(background);
+      if (!page.artwork) return;
+
+      const image = document.createElement('img');
+      image.className = 'page-artwork';
+      image.alt = '';
+      image.src = page.artwork.imageData;
+      image.style.left = page.artwork.left + '%';
+      image.style.top = page.artwork.top + '%';
+      image.style.width = page.artwork.width + '%';
+      image.style.height = page.artwork.height + '%';
+      image.style.setProperty('--rotation', page.artwork.rotation + 'deg');
+      if (page.animation.enabled) {
+        image.classList.add('animated');
+        image.style.setProperty('--zoom', String(Number(page.animation.zoom) / 100));
+        image.style.setProperty('--speed', Number(page.animation.speed) + 's');
+        image.dataset.iterations = '0';
+        image.addEventListener('animationiteration', () => {
+          const iterations = Number(image.dataset.iterations) + 1;
+          image.dataset.iterations = String(iterations);
+          if (iterations % 2 === 1 && barkEnabled.checked) playBark();
+        });
+      }
+      element.append(image);
+    }
+
+    async function unlock(rawKey) {
+      try {
+        const key = await crypto.subtle.importKey(
+          'raw', urlB64ToBytes(rawKey.trim()), 'AES-GCM', false, ['decrypt']
+        );
+        const plaintext = await crypto.subtle.decrypt(
+          { name: 'AES-GCM', iv: b64ToBytes(IV) }, key, b64ToBytes(DATA)
+        );
+        const cardData = JSON.parse(new TextDecoder().decode(plaintext));
+        if (cardData.version !== 1 || !cardData.pages || !cardData.audio) {
+          throw new Error('Invalid card data.');
+        }
+        barkAudio.src = cardData.audio;
+        barkAudio.addEventListener('error', () => {
+          soundStatus.textContent = 'Could not load the dog-bark sample.';
+        });
+        renderPage(document.getElementById('coverPage'), cardData.pages.cover);
+        renderPage(document.getElementById('insidePage'), cardData.pages.inside);
+        document.getElementById('unlockPanel').hidden = true;
+        document.getElementById('cardContent').hidden = false;
+      } catch {
+        document.getElementById('unlockMessage').textContent =
+          'Could not unlock this card. Check the full share link or enter the key below.';
+        document.getElementById('manualUnlock').hidden = false;
+      }
+    }
+
+    document.getElementById('unlockButton').addEventListener('click', () => {
+      unlock(document.getElementById('keyInput').value);
+    });
+    document.getElementById('toggleCard').addEventListener('click', event => {
+      const open = document.getElementById('card').classList.toggle('open');
+      event.currentTarget.textContent = open ? 'Close card' : 'Open card';
+      event.currentTarget.setAttribute('aria-expanded', String(open));
+    });
+    barkEnabled.addEventListener('change', () => {
+      if (barkEnabled.checked) {
+        soundStatus.textContent = 'Bark enabled. Playing a sample now.';
+        playBark();
+      } else {
+        barkAudio.pause();
+        barkAudio.currentTime = 0;
+        soundStatus.textContent = 'Sound is off.';
+      }
+    });
+    document.getElementById('previewBark').addEventListener('click', () => {
+      soundStatus.textContent = 'Playing the dog-bark sample.';
+      playBark();
+    });
+
+    const linkKey = window.location.hash.slice(1);
+    if (linkKey) {
+      unlock(linkKey);
+    } else {
+      document.getElementById('unlockMessage').textContent =
+        'Use your private share link or enter the card key.';
+      document.getElementById('manualUnlock').hidden = false;
+    }
+  ${scriptEnd}
+</body>
+</html>`;
+  }
+
+  const encryptedCardStatus = document.getElementById('encryptedCardStatus');
+  document.getElementById('downloadEncryptedCardBtn').addEventListener('click', async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    encryptedCardStatus.textContent = 'Preparing encrypted card...';
+    try {
+      if (window.location.protocol === 'file:' || !window.isSecureContext || !crypto.subtle) {
+        throw new Error('Open the editor from GitHub Pages over HTTPS to create a secret share link.');
+      }
+      const pages = captureCardPages();
+      const hasAnimatedArtwork = ['cover', 'inside'].some(side =>
+        pages[side].artwork && pageState[side].animation.enabled
+      );
+      if (!hasAnimatedArtwork) {
+        throw new Error('Add artwork and enable its animation on the cover or inside page first.');
+      }
+      const audioResponse = await fetch('./dog-bark.mp3');
+      if (!audioResponse.ok) {
+        throw new Error(`Could not load dog-bark.mp3 (HTTP ${audioResponse.status}).`);
+      }
+      const audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
+      const cardData = {
+        version: 1,
+        pages,
+        audio: 'data:audio/mpeg;base64,' + bytesToBase64(audioBytes)
+      };
+      const key = await crypto.subtle.generateKey(
+        { name: 'AES-GCM', length: 256 }, true, ['encrypt']
+      );
+      const rawKey = new Uint8Array(await crypto.subtle.exportKey('raw', key));
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const plaintext = new TextEncoder().encode(JSON.stringify(cardData));
+      const ciphertext = new Uint8Array(await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv }, key, plaintext
+      ));
+      const keyText = bytesToBase64(rawKey)
+        .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+      const ivText = bytesToBase64(iv);
+      const dataText = bytesToBase64(ciphertext);
+      const randomId = Array.from(crypto.getRandomValues(new Uint8Array(6)),
+        byte => byte.toString(16).padStart(2, '0')).join('');
+      const fileName = `xmas-card-${randomId}.html`;
+      const shareUrl = new URL(`cards/${fileName}`, window.location.href);
+      shareUrl.hash = keyText;
+      const blob = new Blob([encryptedCardHtml(ivText, dataText)], { type: 'text/html;charset=utf-8' });
+      const downloadUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = downloadUrl;
+      anchor.download = fileName;
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(downloadUrl), 0);
+      document.getElementById('shareUrl').value = shareUrl.href;
+      document.getElementById('shareUrlLabel').hidden = false;
+      document.getElementById('copyShareUrlBtn').hidden = false;
+      encryptedCardStatus.textContent =
+        `Downloaded ${fileName}. Add it to docs/cards and push it; the link will work after deployment.`;
+    } catch (error) {
+      encryptedCardStatus.textContent = error instanceof Error
+        ? error.message
+        : 'Could not create the encrypted card.';
+    } finally {
+      button.disabled = false;
+    }
+  });
+  document.getElementById('copyShareUrlBtn').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(document.getElementById('shareUrl').value);
+      encryptedCardStatus.textContent = 'Secret share link copied.';
+    } catch {
+      encryptedCardStatus.textContent = 'Could not copy automatically. Select and copy the share link above.';
+    }
+  });
+
+  draw();
+</script>
+</body>
+</html>
