@@ -627,7 +627,7 @@
     .page-background { display: block; width: 100%; height: 100%; object-fit: fill; }
     .cover { z-index: 1; transform-origin: left center; transform-style: preserve-3d; transition: transform 1.1s cubic-bezier(.2,.72,.25,1); backface-visibility: hidden; }
     .card.open .cover { transform: rotateY(-178deg); }
-    .page-artwork { position: absolute; object-fit: fill; transform-origin: center; backface-visibility: hidden; }
+    .page-artwork { position: absolute; object-fit: fill; transform: translate(-50%, -50%) rotate(var(--rotation)); transform-origin: center; backface-visibility: hidden; }
     .page-artwork.animated { animation: artwork-pulse var(--speed) ease-in-out infinite alternate; }
     .cover .page-artwork.animated { animation-play-state: running; }
     .inside .page-artwork.animated { animation-play-state: paused; }
