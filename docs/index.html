@@ -28,6 +28,8 @@
   canvas { display: block; width: 100%; height: 100%; cursor: grab; }
   canvas:active { cursor: grabbing; }
   .animated-artwork { position: absolute; display: none; pointer-events: none; transform-origin: center; animation: artwork-pulse var(--animation-speed, 3s) ease-in-out infinite alternate; }
+  /* The pivot matches the wheel center in the supplied SVG viewBox. */
+  .wheel-mask-preview { position: absolute; inset: 0; display: none; width: 100%; height: 100%; object-fit: contain; transform-origin: 50% 46.12%; transition: transform .55s cubic-bezier(.2,.72,.25,1); pointer-events: none; }
   [hidden] { display: none !important; }
   @keyframes artwork-pulse {
     from { transform: translate(-50%, -50%) rotate(var(--art-rotation)) scale(1); }
@@ -35,6 +37,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .animated-artwork { animation: none; }
+    .wheel-mask-preview { transition-duration: .01ms; }
   }
 </style>
 </head>
@@ -80,8 +83,23 @@
     </fieldset>
 
     <fieldset>
+      <legend>Interactive Wheel</legend>
+      <p class="hint">Add matching circle and mask SVGs to this page. The circle stays still; each turn advances the mask by one of 12 segments.</p>
+      <label>Circle SVG <input type="file" id="wheelCircleInput" accept=".svg,image/svg+xml"></label>
+      <p id="wheelCircleFile" class="hint">No circle SVG loaded.</p>
+      <label>Mask SVG <input type="file" id="wheelMaskInput" accept=".svg,image/svg+xml"></label>
+      <p id="wheelMaskFile" class="hint">No mask SVG loaded.</p>
+      <div class="row">
+        <button id="rotateWheelPreview" type="button" disabled>Turn mask one segment</button>
+        <button id="resetWheelPreview" type="button" disabled>Reset mask</button>
+        <button id="clearWheel" type="button">Clear wheel</button>
+      </div>
+      <p id="wheelStatus" class="animation-status" role="status" aria-live="polite">Load both SVGs to preview the wheel.</p>
+    </fieldset>
+
+    <fieldset>
       <legend>Encrypted Web Card</legend>
-      <p class="hint">Creates an AES-GCM encrypted HTML card with animated artwork and dog bark. Download it, add it to docs/cards, then push it to publish the secret link.</p>
+      <p class="hint">Creates an AES-GCM encrypted HTML card with animated artwork, an optional click-to-turn wheel, and dog bark. Download it, add it to docs/cards, then push it to publish the secret link.</p>
       <button id="downloadEncryptedCardBtn" type="button">Create Encrypted Card</button>
       <label id="shareUrlLabel" hidden>Secret share link
         <input id="shareUrl" type="url" readonly>
@@ -160,6 +178,7 @@
     <div class="canvas-wrap">
       <canvas id="canvas" width="800" height="1000"></canvas>
       <img id="animatedArtwork" class="animated-artwork" alt="" aria-hidden="true">
+      <img id="wheelMaskPreview" class="wheel-mask-preview" alt="" aria-hidden="true">
     </div>
   </div>
 
@@ -179,19 +198,29 @@
   const animationZoom = document.getElementById('animationZoom');
   const animationSpeed = document.getElementById('animationSpeed');
   const animatedArtwork = document.getElementById('animatedArtwork');
+  const wheelCircleInput = document.getElementById('wheelCircleInput');
+  const wheelMaskInput = document.getElementById('wheelMaskInput');
+  const wheelMaskPreview = document.getElementById('wheelMaskPreview');
   const settingIds = ids.filter(id => id !== 'side');
   const rotationSettingIds = ['imgRotation', 'txtRotation1', 'txtRotation2'];
   const curveSettingIds = ['txtCurve1', 'txtCurve2'];
   const readSettings = () => Object.fromEntries(settingIds.map(id => [id, el[id].value]));
   const defaultAnimation = () => ({ enabled: false, zoom: '125', speed: '3' });
+  const defaultWheel = () => ({
+    circleData: null,
+    circleImg: null,
+    maskData: null,
+    maskImg: null,
+    step: 0
+  });
   const readAnimationSettings = () => ({
     enabled: animationEnabled.checked,
     zoom: animationZoom.value,
     speed: animationSpeed.value
   });
   const pageState = {
-    cover: { settings: readSettings(), artImg: null, imageData: null, animation: defaultAnimation() },
-    inside: { settings: readSettings(), artImg: null, imageData: null, animation: defaultAnimation() }
+    cover: { settings: readSettings(), artImg: null, imageData: null, animation: defaultAnimation(), wheel: defaultWheel() },
+    inside: { settings: readSettings(), artImg: null, imageData: null, animation: defaultAnimation(), wheel: defaultWheel() }
   };
 
   function savePageState() {
@@ -209,6 +238,7 @@
     animationEnabled.checked = animation.enabled;
     animationZoom.value = animation.zoom;
     animationSpeed.value = animation.speed;
+    updateWheelControls();
   }
 
   function hasValidAnimationSettings(animation) {
@@ -218,6 +248,17 @@
     return Number.isInteger(zoom) && zoom >= 100 && zoom <= 160
       && Number.isFinite(speed) && speed >= 1.5 && speed <= 6
       && Math.abs(speed * 10 - Math.round(speed * 10)) < 1e-8;
+  }
+
+  function hasValidWheelSettings(wheel) {
+    const isSvgData = value => value === null
+      || (typeof value === 'string' && value.startsWith('data:image/svg+xml'));
+    return wheel
+      && isSvgData(wheel.circleData)
+      && isSvgData(wheel.maskData)
+      && Number.isInteger(wheel.step)
+      && wheel.step >= 0
+      && wheel.step < 12;
   }
 
   function hasValidProjectSettings(settings, version) {
@@ -256,6 +297,104 @@
     };
     reader.onerror = () => { status.textContent = 'Could not read the selected image.'; };
     reader.readAsDataURL(file);
+  });
+
+  function readSvgFile(file, onLoad) {
+    if (!file) return;
+    if (file.type !== 'image/svg+xml' && !file.name.toLowerCase().endsWith('.svg')) {
+      status.textContent = 'Choose an SVG file for the interactive wheel.';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string' || !reader.result.startsWith('data:image/svg+xml')) {
+        status.textContent = 'Could not read the selected SVG.';
+        return;
+      }
+      const image = new Image();
+      image.onload = () => onLoad(reader.result, image);
+      image.onerror = () => { status.textContent = 'Could not load the selected SVG.'; };
+      image.src = reader.result;
+    };
+    reader.onerror = () => { status.textContent = 'Could not read the selected SVG.'; };
+    reader.readAsDataURL(file);
+  }
+
+  function updateWheelControls() {
+    const wheel = pageState[el.side.value].wheel;
+    const hasMask = Boolean(wheel.maskData);
+    const stepNumber = wheel.step + 1;
+    const maskImageSrc = wheel.maskImg ? wheel.maskImg.src : '';
+    document.getElementById('wheelCircleFile').textContent = wheel.circleData
+      ? 'Circle SVG loaded.'
+      : 'No circle SVG loaded.';
+    document.getElementById('wheelMaskFile').textContent = wheel.maskData
+      ? 'Mask SVG loaded.'
+      : 'No mask SVG loaded.';
+    document.getElementById('rotateWheelPreview').disabled = !hasMask;
+    document.getElementById('resetWheelPreview').disabled = !hasMask || wheel.step === 0;
+    wheelMaskPreview.style.display = hasMask ? 'block' : 'none';
+    wheelMaskPreview.style.transform = `rotate(${wheel.step * 30}deg)`;
+    if (wheelMaskPreview.getAttribute('src') !== maskImageSrc) {
+      if (maskImageSrc) wheelMaskPreview.src = maskImageSrc;
+      else wheelMaskPreview.removeAttribute('src');
+    }
+    document.getElementById('wheelStatus').textContent = !wheel.circleData && !wheel.maskData
+      ? 'Load both SVGs to preview the wheel.'
+      : wheel.circleData && wheel.maskData
+        ? `Wheel ready. Mask position ${stepNumber} of 12.`
+        : 'Load both the circle and mask SVGs to use the wheel in a card.';
+  }
+
+  wheelCircleInput.addEventListener('change', event => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    const wheel = pageState[el.side.value].wheel;
+    readSvgFile(file, (data, image) => {
+      wheel.circleData = data;
+      wheel.circleImg = image;
+      draw();
+      status.textContent = 'Circle SVG added to the ' + el.side.value + ' page.';
+    });
+  });
+
+  function drawImageContain(image, x, y, width, height) {
+    const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+    const drawWidth = image.naturalWidth * scale;
+    const drawHeight = image.naturalHeight * scale;
+    ctx.drawImage(image, x + (width - drawWidth) / 2, y + (height - drawHeight) / 2, drawWidth, drawHeight);
+  }
+
+  wheelMaskInput.addEventListener('change', event => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    const wheel = pageState[el.side.value].wheel;
+    readSvgFile(file, (data, image) => {
+      wheel.maskData = data;
+      wheel.maskImg = image;
+      wheel.step = 0;
+      draw();
+      status.textContent = 'Mask SVG added to the ' + el.side.value + ' page.';
+    });
+  });
+
+  document.getElementById('rotateWheelPreview').addEventListener('click', () => {
+    const wheel = pageState[el.side.value].wheel;
+    wheel.step = (wheel.step + 1) % 12;
+    updateWheelControls();
+  });
+
+  document.getElementById('resetWheelPreview').addEventListener('click', () => {
+    pageState[el.side.value].wheel.step = 0;
+    updateWheelControls();
+  });
+
+  document.getElementById('clearWheel').addEventListener('click', () => {
+    pageState[el.side.value].wheel = defaultWheel();
+    draw();
+    status.textContent = 'Interactive wheel cleared from the ' + el.side.value + ' page.';
   });
 
   function drawTextBlock(n) {
@@ -388,6 +527,9 @@
     ctx.fillStyle = el.bg.value;
     ctx.fillRect(0, 0, cv.width, cv.height);
 
+    const wheel = pageState[el.side.value].wheel;
+    if (wheel.circleImg) drawImageContain(wheel.circleImg, 0, 0, cv.width, cv.height);
+
     if (artImg && includeArtwork) {
       const baseScale = Math.min((cv.width - 80) / artImg.width, (cv.height - 80) / artImg.height);
       const s = baseScale * (Number(el.imgScale.value) / 100);
@@ -412,6 +554,7 @@
     drawTextBlock(1);
     drawTextBlock(2);
     updateAnimatedArtwork();
+    updateWheelControls();
   }
 
   function pt(e) {
@@ -464,17 +607,27 @@
     savePageState();
     const project = {
       format: 'greeting-card-project',
-      version: 4,
+      version: 5,
       pages: {
         cover: {
           settings: pageState.cover.settings,
           imageData: pageState.cover.imageData,
-          animation: pageState.cover.animation
+          animation: pageState.cover.animation,
+          wheel: {
+            circleData: pageState.cover.wheel.circleData,
+            maskData: pageState.cover.wheel.maskData,
+            step: pageState.cover.wheel.step
+          }
         },
         inside: {
           settings: pageState.inside.settings,
           imageData: pageState.inside.imageData,
-          animation: pageState.inside.animation
+          animation: pageState.inside.animation,
+          wheel: {
+            circleData: pageState.inside.wheel.circleData,
+            maskData: pageState.inside.wheel.maskData,
+            step: pageState.inside.wheel.step
+          }
         }
       }
     };
@@ -505,7 +658,7 @@
     const sides = ['cover', 'inside'];
     const isValidProject = project
       && project.format === 'greeting-card-project'
-    && (project.version === 1 || project.version === 2 || project.version === 3 || project.version === 4)
+    && (project.version === 1 || project.version === 2 || project.version === 3 || project.version === 4 || project.version === 5)
       && project.pages
       && sides.every(side => {
         const page = project.pages[side];
@@ -514,7 +667,8 @@
           && hasValidProjectSettings(page.settings, project.version)
           && (page.imageData === null
             || (typeof page.imageData === 'string' && page.imageData.startsWith('data:image/')))
-          && (project.version !== 4 || hasValidAnimationSettings(page.animation));
+          && (project.version < 4 || hasValidAnimationSettings(page.animation))
+          && (project.version !== 5 || hasValidWheelSettings(page.wheel));
       });
     if (!isValidProject) {
       status.textContent = 'That file is not a valid card project.';
@@ -529,20 +683,41 @@
         for (const id of [...rotationSettingIds, ...curveSettingIds]) {
           if (settings[id] === undefined) settings[id] = '0';
         }
-        const image = page.imageData
-          ? await new Promise((resolve, reject) => {
-              const img = new Image();
-              img.onload = () => resolve(img);
-              img.onerror = () => reject(new Error('Could not load a saved project image.'));
-              img.src = page.imageData;
+        const loadImage = imageData => imageData
+          ? new Promise((resolve, reject) => {
+              const image = new Image();
+              image.onload = () => resolve(image);
+              image.onerror = () => reject(new Error('Could not load a saved project image.'));
+              image.src = imageData;
             })
           : null;
-        const animation = project.version === 4 ? { ...page.animation } : defaultAnimation();
-        return { side, settings, artImg: image, imageData: page.imageData, animation };
+        const wheelData = project.version === 5 ? page.wheel : null;
+        const [image, circleImg, maskImg] = await Promise.all([
+          loadImage(page.imageData),
+          loadImage(wheelData && wheelData.circleData),
+          loadImage(wheelData && wheelData.maskData)
+        ]);
+        const animation = project.version >= 4 ? { ...page.animation } : defaultAnimation();
+        return {
+          side,
+          settings,
+          artImg: image,
+          imageData: page.imageData,
+          animation,
+          wheel: {
+            circleData: wheelData ? wheelData.circleData : null,
+            circleImg,
+            maskData: wheelData ? wheelData.maskData : null,
+            maskImg,
+            step: wheelData ? wheelData.step : 0
+          }
+        };
       }));
       for (const page of loadedPages) pageState[page.side] = page;
       loadPageState(el.side.value);
       imgInput.value = '';
+      wheelCircleInput.value = '';
+      wheelMaskInput.value = '';
       draw();
       status.textContent = 'Project loaded. You can continue editing and save it again.';
     } catch {
@@ -591,7 +766,10 @@
     return {
       background: cv.toDataURL('image/png'),
       artwork,
-      animation: { ...page.animation }
+      animation: { ...page.animation },
+      wheelMask: page.wheel.maskData
+        ? { imageData: page.wheel.maskData, step: page.wheel.step }
+        : null
     };
   }
 
@@ -620,6 +798,7 @@
   <title>Private Greeting Card</title>
   <style>
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body { min-height: 100vh; margin: 0; display: grid; place-items: center; background: #e9eeeb; color: #273532; font-family: Georgia, serif; }
     .shell { width: min(92vw, 560px); padding: 24px 0; text-align: center; }
     .card { position: relative; width: min(76vw, 400px); aspect-ratio: 4 / 5; margin: 0 auto 22px; perspective: 1400px; filter: drop-shadow(0 16px 24px rgb(29 47 40 / 18%)); }
@@ -628,6 +807,8 @@
     .cover { z-index: 1; transform-origin: left center; transform-style: preserve-3d; transition: transform 1.1s cubic-bezier(.2,.72,.25,1); backface-visibility: hidden; }
     .card.open .cover { transform: rotateY(-178deg); }
     .page-artwork { position: absolute; object-fit: fill; transform: translate(-50%, -50%) rotate(var(--rotation)); transform-origin: center; backface-visibility: hidden; }
+    /* The pivot matches the wheel center in the supplied SVG viewBox. */
+    .page-mask { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform-origin: 50% 46.12%; transition: transform .55s cubic-bezier(.2,.72,.25,1); pointer-events: none; }
     .page-artwork.animated { animation: artwork-pulse var(--speed) ease-in-out infinite alternate; }
     .cover .page-artwork.animated { animation-play-state: running; }
     .inside .page-artwork.animated { animation-play-state: paused; }
@@ -644,6 +825,7 @@
     @media (prefers-reduced-motion: reduce) {
       .cover { transition-duration: .01ms; }
       .page-artwork.animated { animation: none; }
+      .page-mask { transition-duration: .01ms; }
     }
   </style>
 </head>
@@ -665,9 +847,11 @@
       </div>
       <div class="actions">
         <button id="toggleCard" type="button" aria-expanded="false">Open card</button>
-        <label><input id="barkEnabled" type="checkbox"> Bark on zoom-in</label>
+        <button id="rotateWheel" type="button" hidden disabled>Turn mask one segment</button>
+        <label id="barkEnabledLabel"><input id="barkEnabled" type="checkbox"> Bark on zoom-in</label>
         <button id="previewBark" type="button">Preview bark</button>
       </div>
+      <p id="wheelStatus" role="status" aria-live="polite" hidden></p>
       <p id="soundStatus" role="status" aria-live="polite">Sound is off.</p>
       <audio id="barkAudio" preload="auto"></audio>
     </section>
@@ -708,30 +892,72 @@
       background.alt = '';
       background.src = page.background;
       element.append(background);
-      if (!page.artwork) return;
-
-      const image = document.createElement('img');
-      image.className = 'page-artwork';
-      image.alt = '';
-      image.src = page.artwork.imageData;
-      image.style.left = page.artwork.left + '%';
-      image.style.top = page.artwork.top + '%';
-      image.style.width = page.artwork.width + '%';
-      image.style.height = page.artwork.height + '%';
-      image.style.setProperty('--rotation', page.artwork.rotation + 'deg');
-      if (page.animation.enabled) {
-        image.classList.add('animated');
-        image.style.setProperty('--zoom', String(Number(page.animation.zoom) / 100));
-        image.style.setProperty('--speed', Number(page.animation.speed) + 's');
-        image.dataset.iterations = '0';
-        image.addEventListener('animationiteration', () => {
-          const iterations = Number(image.dataset.iterations) + 1;
-          image.dataset.iterations = String(iterations);
-          if (iterations % 2 === 1 && barkEnabled.checked) playBark();
-        });
+      if (page.artwork) {
+        const image = document.createElement('img');
+        image.className = 'page-artwork';
+        image.alt = '';
+        image.src = page.artwork.imageData;
+        image.style.left = page.artwork.left + '%';
+        image.style.top = page.artwork.top + '%';
+        image.style.width = page.artwork.width + '%';
+        image.style.height = page.artwork.height + '%';
+        image.style.setProperty('--rotation', page.artwork.rotation + 'deg');
+        if (page.animation.enabled) {
+          image.classList.add('animated');
+          image.style.setProperty('--zoom', String(Number(page.animation.zoom) / 100));
+          image.style.setProperty('--speed', Number(page.animation.speed) + 's');
+          image.dataset.iterations = '0';
+          image.addEventListener('animationiteration', () => {
+            const iterations = Number(image.dataset.iterations) + 1;
+            image.dataset.iterations = String(iterations);
+            if (iterations % 2 === 1 && barkEnabled.checked) playBark();
+          });
+        }
+        element.append(image);
       }
-      element.append(image);
+      if (page.wheelMask) {
+        const mask = document.createElement('img');
+        mask.className = 'page-mask';
+        mask.alt = '';
+        mask.src = page.wheelMask.imageData;
+        mask.dataset.step = String(page.wheelMask.step);
+        mask.style.transform = 'rotate(' + (page.wheelMask.step * 30) + 'deg)';
+        element.append(mask);
+      }
     }
+
+    const rotateWheelButton = document.getElementById('rotateWheel');
+    const wheelStatus = document.getElementById('wheelStatus');
+    function updateWheelButton() {
+      const card = document.getElementById('card');
+      const visiblePage = card.classList.contains('open')
+        ? document.getElementById('insidePage')
+        : document.getElementById('coverPage');
+      const mask = visiblePage.querySelector('.page-mask');
+      const hasAnyMask = document.querySelector('.page-mask') !== null;
+      rotateWheelButton.hidden = !hasAnyMask;
+      rotateWheelButton.disabled = !mask;
+      wheelStatus.hidden = !hasAnyMask;
+      if (mask) wheelStatus.textContent = 'Mask position ' + (Number(mask.dataset.step) + 1) + ' of 12.';
+      else if (hasAnyMask) {
+        wheelStatus.textContent = card.classList.contains('open')
+          ? 'There is no rotating mask on the inside page.'
+          : 'Open the card to see the inside page.';
+      }
+    }
+
+    rotateWheelButton.addEventListener('click', () => {
+      const card = document.getElementById('card');
+      const visiblePage = card.classList.contains('open')
+        ? document.getElementById('insidePage')
+        : document.getElementById('coverPage');
+      const mask = visiblePage.querySelector('.page-mask');
+      if (!mask) return;
+      const step = (Number(mask.dataset.step) + 1) % 12;
+      mask.dataset.step = String(step);
+      mask.style.transform = 'rotate(' + (step * 30) + 'deg)';
+      wheelStatus.textContent = 'Mask position ' + (step + 1) + ' of 12.';
+    });
 
     async function unlock(rawKey) {
       try {
@@ -745,12 +971,20 @@
         if (cardData.version !== 1 || !cardData.pages || !cardData.audio) {
           throw new Error('Invalid card data.');
         }
+        const hasAnimatedArtwork = ['cover', 'inside'].some(side => {
+          const page = cardData.pages[side];
+          return page && page.artwork && page.animation && page.animation.enabled;
+        });
+        document.getElementById('barkEnabledLabel').hidden = !hasAnimatedArtwork;
+        document.getElementById('previewBark').hidden = !hasAnimatedArtwork;
+        soundStatus.hidden = !hasAnimatedArtwork;
         barkAudio.src = cardData.audio;
         barkAudio.addEventListener('error', () => {
           soundStatus.textContent = 'Could not load the dog-bark sample.';
         });
         renderPage(document.getElementById('coverPage'), cardData.pages.cover);
         renderPage(document.getElementById('insidePage'), cardData.pages.inside);
+        updateWheelButton();
         document.getElementById('unlockPanel').hidden = true;
         document.getElementById('cardContent').hidden = false;
       } catch {
@@ -767,6 +1001,7 @@
       const open = document.getElementById('card').classList.toggle('open');
       event.currentTarget.textContent = open ? 'Close card' : 'Open card';
       event.currentTarget.setAttribute('aria-expanded', String(open));
+      updateWheelButton();
     });
     barkEnabled.addEventListener('change', () => {
       if (barkEnabled.checked) {
@@ -809,8 +1044,16 @@
       const hasAnimatedArtwork = ['cover', 'inside'].some(side =>
         pages[side].artwork && pageState[side].animation.enabled
       );
-      if (!hasAnimatedArtwork) {
-        throw new Error('Add artwork and enable its animation on the cover or inside page first.');
+      const incompleteWheel = ['cover', 'inside'].some(side => {
+        const wheel = pageState[side].wheel;
+        return Boolean(wheel.circleData) !== Boolean(wheel.maskData);
+      });
+      if (incompleteWheel) {
+        throw new Error("Load both the circle and mask SVGs on a page, or clear that page's wheel.");
+      }
+      const hasInteractiveWheel = ['cover', 'inside'].some(side => Boolean(pages[side].wheelMask));
+      if (!hasAnimatedArtwork && !hasInteractiveWheel) {
+        throw new Error('Enable artwork animation or add a complete circle-and-mask wheel first.');
       }
       const audioResponse = await fetch('./dog-bark.mp3');
       if (!audioResponse.ok) {
