@@ -8,7 +8,7 @@ A static greeting-card editor and animation playground. The editor runs in the b
 
 ## Create and share an encrypted card
 
-1. Open the published card maker over HTTPS. Upload artwork and enable its animation, or select a matching circle and mask SVG pair for an interactive wheel. Preview wheel turns in the editor.
+1. Open the published card maker over HTTPS. Upload artwork and enable its animation, or select a matching circle and mask SVG pair for an interactive wheel. Adjust wheel size and preview turns in the editor.
 2. Select **Create Encrypted Card**. It downloads a self-contained HTML card and shows its secret share link.
 3. Add the downloaded HTML file to `docs/cards/`, then commit and push it. The link works after GitHub Pages deploys the file.
 4. Share the full link. Its key is in the URL fragment; anyone with the full link can open the card.

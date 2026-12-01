@@ -85,6 +85,9 @@
     <fieldset>
       <legend>Interactive Wheel</legend>
       <p class="hint">Add matching circle and mask SVGs to this page. The circle stays still; each turn advances the mask by one of 12 segments.</p>
+      <label>Wheel size <output id="wheelScaleValue">100%</output>
+        <input type="range" id="wheelScaleInput" min="50" max="150" step="1" value="100">
+      </label>
       <label>Circle SVG <input type="file" id="wheelCircleInput" accept=".svg,image/svg+xml"></label>
       <p id="wheelCircleFile" class="hint">No circle SVG loaded.</p>
       <label>Mask SVG <input type="file" id="wheelMaskInput" accept=".svg,image/svg+xml"></label>
@@ -201,6 +204,7 @@
   const wheelCircleInput = document.getElementById('wheelCircleInput');
   const wheelMaskInput = document.getElementById('wheelMaskInput');
   const wheelMaskPreview = document.getElementById('wheelMaskPreview');
+  const wheelScaleInput = document.getElementById('wheelScaleInput');
   const settingIds = ids.filter(id => id !== 'side');
   const rotationSettingIds = ['imgRotation', 'txtRotation1', 'txtRotation2'];
   const curveSettingIds = ['txtCurve1', 'txtCurve2'];
@@ -211,7 +215,8 @@
     circleImg: null,
     maskData: null,
     maskImg: null,
-    step: 0
+    step: 0,
+    scale: '100'
   });
   const readAnimationSettings = () => ({
     enabled: animationEnabled.checked,
@@ -250,15 +255,20 @@
       && Math.abs(speed * 10 - Math.round(speed * 10)) < 1e-8;
   }
 
-  function hasValidWheelSettings(wheel) {
+  function hasValidWheelSettings(wheel, allowMissingScale = false) {
     const isSvgData = value => value === null
       || (typeof value === 'string' && value.startsWith('data:image/svg+xml'));
+    const scale = wheel && wheel.scale === undefined && allowMissingScale ? '100' : wheel && wheel.scale;
     return wheel
       && isSvgData(wheel.circleData)
       && isSvgData(wheel.maskData)
       && Number.isInteger(wheel.step)
       && wheel.step >= 0
-      && wheel.step < 12;
+      && wheel.step < 12
+      && typeof scale === 'string'
+      && Number.isInteger(Number(scale))
+      && Number(scale) >= 50
+      && Number(scale) <= 150;
   }
 
   function hasValidProjectSettings(settings, version) {
@@ -324,6 +334,8 @@
     const wheel = pageState[el.side.value].wheel;
     const hasMask = Boolean(wheel.maskData);
     const stepNumber = wheel.step + 1;
+    wheelScaleInput.value = wheel.scale;
+    document.getElementById('wheelScaleValue').value = `${wheel.scale}%`;
     const maskImageSrc = wheel.maskImg ? wheel.maskImg.src : '';
     document.getElementById('wheelCircleFile').textContent = wheel.circleData
       ? 'Circle SVG loaded.'
@@ -334,7 +346,8 @@
     document.getElementById('rotateWheelPreview').disabled = !hasMask;
     document.getElementById('resetWheelPreview').disabled = !hasMask || wheel.step === 0;
     wheelMaskPreview.style.display = hasMask ? 'block' : 'none';
-    wheelMaskPreview.style.transform = `rotate(${wheel.step * 30}deg)`;
+    wheelMaskPreview.style.transform =
+      `rotate(${wheel.step * 30}deg) scale(${Number(wheel.scale) / 100})`;
     if (wheelMaskPreview.getAttribute('src') !== maskImageSrc) {
       if (maskImageSrc) wheelMaskPreview.src = maskImageSrc;
       else wheelMaskPreview.removeAttribute('src');
@@ -359,11 +372,20 @@
     });
   });
 
-  function drawImageContain(image, x, y, width, height) {
-    const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
-    const drawWidth = image.naturalWidth * scale;
-    const drawHeight = image.naturalHeight * scale;
-    ctx.drawImage(image, x + (width - drawWidth) / 2, y + (height - drawHeight) / 2, drawWidth, drawHeight);
+  function drawImageContain(image, x, y, width, height, imageScale = 1) {
+    const containScale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+    const drawWidth = image.naturalWidth * containScale;
+    const drawHeight = image.naturalHeight * containScale;
+    const drawX = x + (width - drawWidth) / 2;
+    const drawY = y + (height - drawHeight) / 2;
+    const pivotX = x + width / 2;
+    const pivotY = y + height * 0.4612;
+    ctx.save();
+    ctx.translate(pivotX, pivotY);
+    ctx.scale(imageScale, imageScale);
+    ctx.translate(-pivotX, -pivotY);
+    ctx.drawImage(image, drawX, drawY, drawWidth, drawHeight);
+    ctx.restore();
   }
 
   wheelMaskInput.addEventListener('change', event => {
@@ -395,6 +417,11 @@
     pageState[el.side.value].wheel = defaultWheel();
     draw();
     status.textContent = 'Interactive wheel cleared from the ' + el.side.value + ' page.';
+  });
+
+  wheelScaleInput.addEventListener('input', () => {
+    pageState[el.side.value].wheel.scale = wheelScaleInput.value;
+    draw();
   });
 
   function drawTextBlock(n) {
@@ -528,7 +555,9 @@
     ctx.fillRect(0, 0, cv.width, cv.height);
 
     const wheel = pageState[el.side.value].wheel;
-    if (wheel.circleImg) drawImageContain(wheel.circleImg, 0, 0, cv.width, cv.height);
+    if (wheel.circleImg) {
+      drawImageContain(wheel.circleImg, 0, 0, cv.width, cv.height, Number(wheel.scale) / 100);
+    }
 
     if (artImg && includeArtwork) {
       const baseScale = Math.min((cv.width - 80) / artImg.width, (cv.height - 80) / artImg.height);
@@ -607,7 +636,7 @@
     savePageState();
     const project = {
       format: 'greeting-card-project',
-      version: 5,
+      version: 6,
       pages: {
         cover: {
           settings: pageState.cover.settings,
@@ -616,7 +645,8 @@
           wheel: {
             circleData: pageState.cover.wheel.circleData,
             maskData: pageState.cover.wheel.maskData,
-            step: pageState.cover.wheel.step
+            step: pageState.cover.wheel.step,
+            scale: pageState.cover.wheel.scale
           }
         },
         inside: {
@@ -626,7 +656,8 @@
           wheel: {
             circleData: pageState.inside.wheel.circleData,
             maskData: pageState.inside.wheel.maskData,
-            step: pageState.inside.wheel.step
+            step: pageState.inside.wheel.step,
+            scale: pageState.inside.wheel.scale
           }
         }
       }
@@ -658,7 +689,7 @@
     const sides = ['cover', 'inside'];
     const isValidProject = project
       && project.format === 'greeting-card-project'
-    && (project.version === 1 || project.version === 2 || project.version === 3 || project.version === 4 || project.version === 5)
+    && (project.version === 1 || project.version === 2 || project.version === 3 || project.version === 4 || project.version === 5 || project.version === 6)
       && project.pages
       && sides.every(side => {
         const page = project.pages[side];
@@ -668,7 +699,7 @@
           && (page.imageData === null
             || (typeof page.imageData === 'string' && page.imageData.startsWith('data:image/')))
           && (project.version < 4 || hasValidAnimationSettings(page.animation))
-          && (project.version !== 5 || hasValidWheelSettings(page.wheel));
+          && (project.version < 5 || hasValidWheelSettings(page.wheel, project.version === 5));
       });
     if (!isValidProject) {
       status.textContent = 'That file is not a valid card project.';
@@ -691,7 +722,7 @@
               image.src = imageData;
             })
           : null;
-        const wheelData = project.version === 5 ? page.wheel : null;
+        const wheelData = project.version >= 5 ? page.wheel : null;
         const [image, circleImg, maskImg] = await Promise.all([
           loadImage(page.imageData),
           loadImage(wheelData && wheelData.circleData),
@@ -709,7 +740,8 @@
             circleImg,
             maskData: wheelData ? wheelData.maskData : null,
             maskImg,
-            step: wheelData ? wheelData.step : 0
+            step: wheelData ? wheelData.step : 0,
+            scale: wheelData && wheelData.scale !== undefined ? wheelData.scale : '100'
           }
         };
       }));
@@ -768,7 +800,11 @@
       artwork,
       animation: { ...page.animation },
       wheelMask: page.wheel.maskData
-        ? { imageData: page.wheel.maskData, step: page.wheel.step }
+        ? {
+            imageData: page.wheel.maskData,
+            step: page.wheel.step,
+            scale: Number(page.wheel.scale) / 100
+          }
         : null
     };
   }
@@ -921,7 +957,9 @@
         mask.alt = '';
         mask.src = page.wheelMask.imageData;
         mask.dataset.step = String(page.wheelMask.step);
-        mask.style.transform = 'rotate(' + (page.wheelMask.step * 30) + 'deg)';
+        const scale = page.wheelMask.scale === undefined ? 1 : page.wheelMask.scale;
+        mask.style.transform =
+          'rotate(' + (page.wheelMask.step * 30) + 'deg) scale(' + scale + ')';
         element.append(mask);
       }
     }
