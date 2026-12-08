@@ -28,8 +28,7 @@
   canvas { display: block; width: 100%; height: 100%; cursor: grab; }
   canvas:active { cursor: grabbing; }
   .animated-artwork { position: absolute; display: none; pointer-events: none; transform-origin: center; animation: artwork-pulse var(--animation-speed, 3s) ease-in-out infinite alternate; }
-  /* The pivot matches the wheel center in the supplied SVG viewBox. */
-  .wheel-mask-preview { position: absolute; inset: 0; display: none; width: 100%; height: 100%; object-fit: contain; transform-origin: 50% 46.12%; transition: transform .55s cubic-bezier(.2,.72,.25,1); pointer-events: none; }
+  .wheel-mask-preview { position: absolute; top: 0; left: 0; display: none; width: 100%; height: 100%; object-fit: contain; transform-origin: 45.79% 31.99%; transition: transform .55s cubic-bezier(.2,.72,.25,1); pointer-events: none; }
   [hidden] { display: none !important; }
   @keyframes artwork-pulse {
     from { transform: translate(-50%, -50%) rotate(var(--art-rotation)) scale(1); }
@@ -84,7 +83,7 @@
 
     <fieldset>
       <legend>Interactive Wheel</legend>
-      <p class="hint">Add matching circle and mask SVGs to this page. The circle stays still; each turn advances the mask by one of 12 segments.</p>
+      <p class="hint">Add the matching circle and mask SVGs. Drag the wheel in the preview to move both layers together; use the slider to scale them. If SVG labels shift, convert their text to paths in Inkscape before uploading.</p>
       <label>Wheel size <output id="wheelScaleValue">100%</output>
         <input type="range" id="wheelScaleInput" min="50" max="150" step="1" value="100">
       </label>
@@ -205,6 +204,13 @@
   const wheelMaskInput = document.getElementById('wheelMaskInput');
   const wheelMaskPreview = document.getElementById('wheelMaskPreview');
   const wheelScaleInput = document.getElementById('wheelScaleInput');
+  const wheelSvg = {
+    width: 793.70081,
+    height: 1122.5196,
+    pivotX: 359.05515 / 793.70081,
+    pivotY: 359.05515 / 1122.5196,
+    radius: 188.97638 / 1122.5196
+  };
   const settingIds = ids.filter(id => id !== 'side');
   const rotationSettingIds = ['imgRotation', 'txtRotation1', 'txtRotation2'];
   const curveSettingIds = ['txtCurve1', 'txtCurve2'];
@@ -216,7 +222,9 @@
     maskData: null,
     maskImg: null,
     step: 0,
-    scale: '100'
+    scale: '100',
+    x: 0,
+    y: 0
   });
   const readAnimationSettings = () => ({
     enabled: animationEnabled.checked,
@@ -255,10 +263,12 @@
       && Math.abs(speed * 10 - Math.round(speed * 10)) < 1e-8;
   }
 
-  function hasValidWheelSettings(wheel, allowMissingScale = false) {
+  function hasValidWheelSettings(wheel, allowOlderSettings = false) {
     const isSvgData = value => value === null
       || (typeof value === 'string' && value.startsWith('data:image/svg+xml'));
-    const scale = wheel && wheel.scale === undefined && allowMissingScale ? '100' : wheel && wheel.scale;
+    const scale = wheel && wheel.scale === undefined && allowOlderSettings ? '100' : wheel && wheel.scale;
+    const x = wheel && wheel.x === undefined && allowOlderSettings ? 0 : wheel && wheel.x;
+    const y = wheel && wheel.y === undefined && allowOlderSettings ? 0 : wheel && wheel.y;
     return wheel
       && isSvgData(wheel.circleData)
       && isSvgData(wheel.maskData)
@@ -268,7 +278,11 @@
       && typeof scale === 'string'
       && Number.isInteger(Number(scale))
       && Number(scale) >= 50
-      && Number(scale) <= 150;
+      && Number(scale) <= 150
+      && Number.isFinite(x)
+      && Number.isFinite(y)
+      && Math.abs(x) <= 100
+      && Math.abs(y) <= 100;
   }
 
   function hasValidProjectSettings(settings, version) {
@@ -348,6 +362,8 @@
     wheelMaskPreview.style.display = hasMask ? 'block' : 'none';
     wheelMaskPreview.style.transform =
       `rotate(${wheel.step * 30}deg) scale(${Number(wheel.scale) / 100})`;
+    wheelMaskPreview.style.left = `${wheel.x}%`;
+    wheelMaskPreview.style.top = `${wheel.y}%`;
     if (wheelMaskPreview.getAttribute('src') !== maskImageSrc) {
       if (maskImageSrc) wheelMaskPreview.src = maskImageSrc;
       else wheelMaskPreview.removeAttribute('src');
@@ -372,16 +388,16 @@
     });
   });
 
-  function drawImageContain(image, x, y, width, height, imageScale = 1) {
+  function drawImageContain(image, x, y, width, height, imageScale = 1, offsetX = 0, offsetY = 0) {
     const containScale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
     const drawWidth = image.naturalWidth * containScale;
     const drawHeight = image.naturalHeight * containScale;
     const drawX = x + (width - drawWidth) / 2;
     const drawY = y + (height - drawHeight) / 2;
-    const pivotX = x + width / 2;
-    const pivotY = y + height * 0.4612;
+    const pivotX = drawX + drawWidth * wheelSvg.pivotX;
+    const pivotY = drawY + drawHeight * wheelSvg.pivotY;
     ctx.save();
-    ctx.translate(pivotX, pivotY);
+    ctx.translate(pivotX + offsetX, pivotY + offsetY);
     ctx.scale(imageScale, imageScale);
     ctx.translate(-pivotX, -pivotY);
     ctx.drawImage(image, drawX, drawY, drawWidth, drawHeight);
@@ -555,8 +571,19 @@
     ctx.fillRect(0, 0, cv.width, cv.height);
 
     const wheel = pageState[el.side.value].wheel;
+    const wheelOffsetX = cv.width * Number(wheel.x) / 100;
+    const wheelOffsetY = cv.height * Number(wheel.y) / 100;
     if (wheel.circleImg) {
-      drawImageContain(wheel.circleImg, 0, 0, cv.width, cv.height, Number(wheel.scale) / 100);
+      drawImageContain(
+        wheel.circleImg,
+        0,
+        0,
+        cv.width,
+        cv.height,
+        Number(wheel.scale) / 100,
+        wheelOffsetX,
+        wheelOffsetY
+      );
     }
 
     if (artImg && includeArtwork) {
@@ -600,12 +627,33 @@
 
   cv.addEventListener('pointerdown', e => {
     const p = pt(e);
+    const wheel = pageState[el.side.value].wheel;
+    if (wheel.circleImg || wheel.maskImg) {
+      const offsetX = cv.width * Number(wheel.x) / 100;
+      const offsetY = cv.height * Number(wheel.y) / 100;
+      const containScale = Math.min(cv.width / wheelSvg.width, cv.height / wheelSvg.height);
+      const drawWidth = wheelSvg.width * containScale;
+      const drawHeight = wheelSvg.height * containScale;
+      const drawX = (cv.width - drawWidth) / 2;
+      const drawY = (cv.height - drawHeight) / 2;
+      const centerX = drawX + drawWidth * wheelSvg.pivotX + offsetX;
+      const centerY = drawY + drawHeight * wheelSvg.pivotY + offsetY;
+      const radius = drawHeight * wheelSvg.radius * (Number(wheel.scale) / 100);
+      if (Math.hypot(p.x - centerX, p.y - centerY) <= radius + 12) {
+        dragging = 'wheel';
+        offX = p.x - offsetX;
+        offY = p.y - offsetY;
+        cv.setPointerCapture(e.pointerId);
+        return;
+      }
+    }
     for (const key of ['txt1', 'txt2', 'img']) {
       if (hit(p, boxes[key])) {
         dragging = key;
         const xKey = key === 'img' ? 'imgX' : key === 'txt1' ? 'txtX1' : 'txtX2';
         const yKey = key === 'img' ? 'imgY' : key === 'txt1' ? 'txtY1' : 'txtY2';
         offX = p.x - el[xKey].value; offY = p.y - el[yKey].value;
+        cv.setPointerCapture(e.pointerId);
         break;
       }
     }
@@ -613,12 +661,20 @@
   cv.addEventListener('pointermove', e => {
     if (!dragging) return;
     const p = pt(e);
+    if (dragging === 'wheel') {
+      const wheel = pageState[el.side.value].wheel;
+      wheel.x = Math.max(-100, Math.min(100, ((p.x - offX) / cv.width) * 100));
+      wheel.y = Math.max(-100, Math.min(100, ((p.y - offY) / cv.height) * 100));
+      draw();
+      return;
+    }
     const xKey = dragging === 'img' ? 'imgX' : dragging === 'txt1' ? 'txtX1' : 'txtX2';
     const yKey = dragging === 'img' ? 'imgY' : dragging === 'txt1' ? 'txtY1' : 'txtY2';
     el[xKey].value = Math.round(p.x - offX); el[yKey].value = Math.round(p.y - offY);
     draw();
   });
   window.addEventListener('pointerup', () => dragging = null);
+  window.addEventListener('pointercancel', () => dragging = null);
 
   settingIds.forEach(id => el[id].addEventListener('input', draw));
   size2Slider.addEventListener('input', () => {
@@ -636,7 +692,7 @@
     savePageState();
     const project = {
       format: 'greeting-card-project',
-      version: 6,
+      version: 7,
       pages: {
         cover: {
           settings: pageState.cover.settings,
@@ -646,7 +702,9 @@
             circleData: pageState.cover.wheel.circleData,
             maskData: pageState.cover.wheel.maskData,
             step: pageState.cover.wheel.step,
-            scale: pageState.cover.wheel.scale
+            scale: pageState.cover.wheel.scale,
+            x: pageState.cover.wheel.x,
+            y: pageState.cover.wheel.y
           }
         },
         inside: {
@@ -657,7 +715,9 @@
             circleData: pageState.inside.wheel.circleData,
             maskData: pageState.inside.wheel.maskData,
             step: pageState.inside.wheel.step,
-            scale: pageState.inside.wheel.scale
+            scale: pageState.inside.wheel.scale,
+            x: pageState.inside.wheel.x,
+            y: pageState.inside.wheel.y
           }
         }
       }
@@ -689,7 +749,7 @@
     const sides = ['cover', 'inside'];
     const isValidProject = project
       && project.format === 'greeting-card-project'
-    && (project.version === 1 || project.version === 2 || project.version === 3 || project.version === 4 || project.version === 5 || project.version === 6)
+    && (project.version === 1 || project.version === 2 || project.version === 3 || project.version === 4 || project.version === 5 || project.version === 6 || project.version === 7)
       && project.pages
       && sides.every(side => {
         const page = project.pages[side];
@@ -699,7 +759,7 @@
           && (page.imageData === null
             || (typeof page.imageData === 'string' && page.imageData.startsWith('data:image/')))
           && (project.version < 4 || hasValidAnimationSettings(page.animation))
-          && (project.version < 5 || hasValidWheelSettings(page.wheel, project.version === 5));
+          && (project.version < 5 || hasValidWheelSettings(page.wheel, project.version < 7));
       });
     if (!isValidProject) {
       status.textContent = 'That file is not a valid card project.';
@@ -741,7 +801,9 @@
             maskData: wheelData ? wheelData.maskData : null,
             maskImg,
             step: wheelData ? wheelData.step : 0,
-            scale: wheelData && wheelData.scale !== undefined ? wheelData.scale : '100'
+            scale: wheelData && wheelData.scale !== undefined ? wheelData.scale : '100',
+            x: wheelData && wheelData.x !== undefined ? wheelData.x : 0,
+            y: wheelData && wheelData.y !== undefined ? wheelData.y : 0
           }
         };
       }));
@@ -803,7 +865,9 @@
         ? {
             imageData: page.wheel.maskData,
             step: page.wheel.step,
-            scale: Number(page.wheel.scale) / 100
+            scale: Number(page.wheel.scale) / 100,
+            x: page.wheel.x,
+            y: page.wheel.y
           }
         : null
     };
@@ -844,7 +908,7 @@
     .card.open .cover { transform: rotateY(-178deg); }
     .page-artwork { position: absolute; object-fit: fill; transform: translate(-50%, -50%) rotate(var(--rotation)); transform-origin: center; backface-visibility: hidden; }
     /* The pivot matches the wheel center in the supplied SVG viewBox. */
-    .page-mask { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform-origin: 50% 46.12%; transition: transform .55s cubic-bezier(.2,.72,.25,1); pointer-events: none; }
+    .page-mask { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; transform-origin: 45.79% 31.99%; transition: transform .55s cubic-bezier(.2,.72,.25,1); pointer-events: none; }
     .page-artwork.animated { animation: artwork-pulse var(--speed) ease-in-out infinite alternate; }
     .cover .page-artwork.animated { animation-play-state: running; }
     .inside .page-artwork.animated { animation-play-state: paused; }
@@ -958,6 +1022,8 @@
         mask.src = page.wheelMask.imageData;
         mask.dataset.step = String(page.wheelMask.step);
         const scale = page.wheelMask.scale === undefined ? 1 : page.wheelMask.scale;
+        mask.style.left = (page.wheelMask.x || 0) + '%';
+        mask.style.top = (page.wheelMask.y || 0) + '%';
         mask.style.transform =
           'rotate(' + (page.wheelMask.step * 30) + 'deg) scale(' + scale + ')';
         element.append(mask);
