@@ -183,17 +183,18 @@
         if (cardData.version !== 1 || !cardData.pages || !cardData.audio) {
           throw new Error('Invalid card data.');
         }
-        const hasAnimatedArtwork = ['cover', 'inside'].some(side => {
-          const page = cardData.pages[side];
-          return page && page.artwork && page.animation && page.animation.enabled;
-        });
-        document.getElementById('barkEnabledLabel').hidden = !hasAnimatedArtwork;
-        document.getElementById('previewBark').hidden = !hasAnimatedArtwork;
-        soundStatus.hidden = !hasAnimatedArtwork;
-        barkAudio.src = cardData.audio;
-        barkAudio.addEventListener('error', () => {
-          soundStatus.textContent = 'Could not load the dog-bark sample.';
-        });
+        const hasDogBark = cardData.barkEnabled === true;
+        barkEnabled.checked = false;
+        barkEnabled.disabled = !hasDogBark;
+        document.getElementById('barkEnabledLabel').hidden = !hasDogBark;
+        document.getElementById('previewBark').hidden = !hasDogBark;
+        soundStatus.hidden = !hasDogBark;
+        if (hasDogBark) {
+          barkAudio.src = cardData.audio;
+          barkAudio.addEventListener('error', () => {
+            soundStatus.textContent = 'Could not load the dog-bark sample.';
+          });
+        }
         renderPage(document.getElementById('coverPage'), cardData.pages.cover);
         renderPage(document.getElementById('insidePage'), cardData.pages.inside);
         updateWheelButton();

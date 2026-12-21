@@ -77,6 +77,7 @@
           <input type="range" id="animationSpeed" min="1.5" max="6" step="0.1" value="3">
         </label>
       </div>
+      <label><span><input type="checkbox" id="enableDogBark"> Enable dog bark on zoom-in</span></label>
       <p class="hint">Only the artwork layer animates in this preview. GIF motion appears when enabled; save the editable project to keep these settings. Downloaded PNGs remain still.</p>
       <p id="animationStatus" class="animation-status" role="status" aria-live="polite"></p>
     </fieldset>
@@ -199,6 +200,7 @@
   const animationEnabled = document.getElementById('animateArtwork');
   const animationZoom = document.getElementById('animationZoom');
   const animationSpeed = document.getElementById('animationSpeed');
+  const dogBarkEnabled = document.getElementById('enableDogBark');
   const animatedArtwork = document.getElementById('animatedArtwork');
   const wheelCircleInput = document.getElementById('wheelCircleInput');
   const wheelMaskInput = document.getElementById('wheelMaskInput');
@@ -692,7 +694,8 @@
     savePageState();
     const project = {
       format: 'greeting-card-project',
-      version: 7,
+      version: 8,
+      barkEnabled: dogBarkEnabled.checked,
       pages: {
         cover: {
           settings: pageState.cover.settings,
@@ -749,7 +752,8 @@
     const sides = ['cover', 'inside'];
     const isValidProject = project
       && project.format === 'greeting-card-project'
-    && (project.version === 1 || project.version === 2 || project.version === 3 || project.version === 4 || project.version === 5 || project.version === 6 || project.version === 7)
+    && (project.version === 1 || project.version === 2 || project.version === 3 || project.version === 4 || project.version === 5 || project.version === 6 || project.version === 7 || project.version === 8)
+      && (project.version < 8 || typeof project.barkEnabled === 'boolean')
       && project.pages
       && sides.every(side => {
         const page = project.pages[side];
@@ -808,6 +812,7 @@
         };
       }));
       for (const page of loadedPages) pageState[page.side] = page;
+      dogBarkEnabled.checked = project.version >= 8 ? project.barkEnabled : false;
       loadPageState(el.side.value);
       imgInput.value = '';
       wheelCircleInput.value = '';
@@ -1072,20 +1077,28 @@
           { name: 'AES-GCM', iv: b64ToBytes(IV) }, key, b64ToBytes(DATA)
         );
         const cardData = JSON.parse(new TextDecoder().decode(plaintext));
-        if (cardData.version !== 1 || !cardData.pages || !cardData.audio) {
+        if (cardData.version !== 1 || !cardData.pages
+          || (cardData.barkEnabled !== false && !cardData.audio)) {
           throw new Error('Invalid card data.');
         }
         const hasAnimatedArtwork = ['cover', 'inside'].some(side => {
           const page = cardData.pages[side];
           return page && page.artwork && page.animation && page.animation.enabled;
         });
-        document.getElementById('barkEnabledLabel').hidden = !hasAnimatedArtwork;
-        document.getElementById('previewBark').hidden = !hasAnimatedArtwork;
-        soundStatus.hidden = !hasAnimatedArtwork;
-        barkAudio.src = cardData.audio;
-        barkAudio.addEventListener('error', () => {
-          soundStatus.textContent = 'Could not load the dog-bark sample.';
-        });
+        const hasDogBark = cardData.barkEnabled === true
+          || (cardData.barkEnabled === undefined && hasAnimatedArtwork);
+        barkEnabled.checked = false;
+        barkAudio.pause();
+        barkAudio.currentTime = 0;
+        document.getElementById('barkEnabledLabel').hidden = !hasDogBark;
+        document.getElementById('previewBark').hidden = !hasDogBark;
+        soundStatus.hidden = !hasDogBark;
+        if (hasDogBark) {
+          barkAudio.src = cardData.audio;
+          barkAudio.addEventListener('error', () => {
+            soundStatus.textContent = 'Could not load the dog-bark sample.';
+          });
+        }
         renderPage(document.getElementById('coverPage'), cardData.pages.cover);
         renderPage(document.getElementById('insidePage'), cardData.pages.inside);
         updateWheelButton();
@@ -1159,15 +1172,20 @@
       if (!hasAnimatedArtwork && !hasInteractiveWheel) {
         throw new Error('Enable artwork animation or add a complete circle-and-mask wheel first.');
       }
-      const audioResponse = await fetch('./dog-bark.mp3');
-      if (!audioResponse.ok) {
-        throw new Error(`Could not load dog-bark.mp3 (HTTP ${audioResponse.status}).`);
+      let audio = null;
+      if (dogBarkEnabled.checked) {
+        const audioResponse = await fetch('./dog-bark.mp3');
+        if (!audioResponse.ok) {
+          throw new Error(`Could not load dog-bark.mp3 (HTTP ${audioResponse.status}).`);
+        }
+        const audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
+        audio = 'data:audio/mpeg;base64,' + bytesToBase64(audioBytes);
       }
-      const audioBytes = new Uint8Array(await audioResponse.arrayBuffer());
       const cardData = {
         version: 1,
+        barkEnabled: dogBarkEnabled.checked,
         pages,
-        audio: 'data:audio/mpeg;base64,' + bytesToBase64(audioBytes)
+        audio
       };
       const key = await crypto.subtle.generateKey(
         { name: 'AES-GCM', length: 256 }, true, ['encrypt']
